@@ -12,9 +12,11 @@ function screenHome() {
     el('button', { class: 'home-btn', onclick: () => navigate(screenProjectPicker) }, 'Open Project'),
     el('button', { class: 'home-btn', onclick: () => navigate(screenEditProject, null) }, 'New Project'),
     el('button', { class: 'home-btn', onclick: () => navigate(screenExport) }, 'Export Data'),
+    el('button', { class: 'home-btn', onclick: () => navigate(screenBackup) }, 'Backup / Restore'),
     el('button', { class: 'home-btn', onclick: () => navigate(screenSettings) }, 'Configure')
   ]);
   $app().appendChild(root);
+  setBannerAllowed(true);
 }
 
 // ===== Screen: Project Picker =====
@@ -55,10 +57,9 @@ async function screenEditProject(projectId) {
       el('button', { class: 'btn btn-danger btn-small', onclick: async () => {
         const locs = await dbGetAllByIndex('locations', 'projectId', projectId);
         const msg = locs.length > 0
-          ? `This will permanently delete the project AND all ${locs.length} location(s), their soil bores, samples, measurements and photos. Are you sure?`
-          : 'Are you sure you want to delete this project?';
-        if (await confirmDialog(msg, 'Delete project', 'Delete', 'Cancel')) {
-          await cascadeDeleteProject(projectId);
+          ? `This permanently deletes the project AND all ${locs.length} location(s), their soil bores, samples, measurements and photos, plus its COC batches and field notes.`
+          : 'This permanently deletes the project, its COC batches and its field notes.';
+        if (await guardedDelete({ title: 'Delete project', message: msg, requiredText: existing.projectNumber || 'DELETE', run: () => cascadeDeleteProject(projectId) })) {
           setDirty(false);
           toast('Project deleted');
           screenHome();
@@ -70,6 +71,9 @@ async function screenEditProject(projectId) {
   content.appendChild(formRow('Project Name:', textInput('proj-name', existing?.projectName || '')));
   content.appendChild(formRow('Project Description:', textInput('proj-desc', existing?.description || '')));
   content.appendChild(formRow('Client:', textInput('proj-client', existing?.client || '')));
+  const oldZone = existing ? await getProjectZone(existing) : null;
+  content.appendChild(formRow('MGA Zone:', selectInput('proj-zone', ['', ...MGA_ZONES.map(String)], String(oldZone || ''))));
+  content.appendChild(el('div', { class: 'text-small' }, 'Leave blank to set it from the first location. SA: Zone 52 (126–132°E), 53 (132–138°E), 54 (138–144°E).'));
   const notesField = el('div', { class: 'form-field vertical' }, [
     el('label', {}, 'Project Notes:'),
     textArea('proj-notes', existing?.notes || '')
@@ -80,18 +84,29 @@ async function screenEditProject(projectId) {
     const num = getVal('proj-num').trim();
     const name = getVal('proj-name').trim();
     if (!num || !name) { await alertDialog('Project Number and Project Name are required.', 'Missing fields'); throw new Error('validation'); }
+    const newZone = parseInt(getVal('proj-zone')) || oldZone || null;
     const obj = {
+      ...(existing || {}),
       projectNumber: num,
       projectName: name,
       description: getVal('proj-desc'),
       client: getVal('proj-client'),
       notes: getVal('proj-notes'),
+      mgaZone: newZone,
       updatedAt: new Date().toISOString()
     };
     if (existing) {
       obj.id = existing.id;
       obj.createdAt = existing.createdAt;
+      if (oldZone && newZone !== oldZone &&
+          !await confirmDialog(`Change this project from MGA Zone ${oldZone} to Zone ${newZone}?\n\nEastings and northings captured by GPS or map will be recalculated. Manually entered coordinates will not be changed.`, 'Change MGA Zone', 'Change', 'Cancel')) {
+        throw new Error('validation');
+      }
       await dbPut('projects', obj);
+      if (oldZone && newZone !== oldZone) {
+        const r = await reprojectProject(obj.id, newZone);
+        if (r.manualLeft.length) await alertDialog(`${r.recalculated} location(s) recalculated.\n\nThese were entered manually and are still in their original zone. Check them: ${r.manualLeft.join(', ')}`, 'Check manual coordinates');
+      }
       state.currentProjectId = obj.id;
       return; // let saveBar navBack
     } else {
@@ -109,26 +124,38 @@ async function screenEditProject(projectId) {
   $app().appendChild(content);
 }
 
+// NOTE: call these through guardedDelete() (backup.js), which takes a backup first.
 async function cascadeDeleteProject(projectId) {
   const locs = await dbGetAllByIndex('locations', 'projectId', projectId);
   for (const loc of locs) await cascadeDeleteLocation(loc.id);
+  for (const b of await dbGetAllByIndex('cocBatches', 'projectId', projectId)) {
+    for (const q of await dbGetAllByIndex('cocQcSamples', 'cocBatchId', b.id)) await dbDelete('cocQcSamples', q.id);
+    await dbDelete('cocBatches', b.id);
+  }
+  for (const d of await dbGetAllByIndex('fieldNoteDays', 'projectId', projectId)) {
+    for (const e of await dbGetAllByIndex('fieldNoteEntries', 'fieldNoteDayId', d.id)) await dbDelete('fieldNoteEntries', e.id);
+    await dbDelete('fieldNoteDays', d.id);
+  }
+  for (const p of await dbGetAllByIndex('photos', 'projectId', projectId)) await dbDelete('photos', p.id);
   await dbDelete('projects', projectId);
+}
+// Deletes photos attached to an entity or its children. Matches "bore:1" and "bore:1:...",
+// but not "bore:10".
+async function deletePhotosFor(entityKey) {
+  for (const p of await dbGetAll('photos')) {
+    if (p.entityKey && (p.entityKey === entityKey || p.entityKey.startsWith(entityKey + ':'))) await dbDelete('photos', p.id);
+  }
 }
 async function cascadeDeleteLocation(locId) {
   await dbDelete('spatial', locId);
   const bores = await dbGetAllByIndex('soilBoreholes', 'locationId', locId);
   for (const b of bores) await cascadeDeleteBorehole(b.id);
+  for (const g of await dbGetAllByIndex('gwWellGauges', 'locationId', locId)) await deletePhotosFor(`gauge:${g.id}`);
   for (const store of ['soilSamples', 'gwSamples', 'svSamples', 'otherSamples', 'gwWellGauges', 'fieldMeasurements', 'customRecords', 'waterParams']) {
     const rows = await dbGetAllByIndex(store, 'locationId', locId);
     for (const r of rows) await dbDelete(store, r.id);
   }
-  // Photos referencing this location
-  const allPhotos = await dbGetAll('photos');
-  for (const p of allPhotos) {
-    if (p.entityKey && (p.entityKey === `loc:${locId}` || p.entityKey.startsWith(`loc:${locId}:`))) {
-      await dbDelete('photos', p.id);
-    }
-  }
+  await deletePhotosFor(`loc:${locId}`);
   await dbDelete('locations', locId);
 }
 async function cascadeDeleteBorehole(boreId) {
@@ -139,10 +166,7 @@ async function cascadeDeleteBorehole(boreId) {
   const fms = await dbGetAllByIndex('soilBoreFieldMeas', 'boreholeId', boreId);
   for (const f of fms) await dbDelete('soilBoreFieldMeas', f.id);
   await dbDelete('wellConstruction', boreId);
-  const allPhotos = await dbGetAll('photos');
-  for (const p of allPhotos) {
-    if (p.entityKey && p.entityKey.includes(`bore:${boreId}`)) await dbDelete('photos', p.id);
-  }
+  await deletePhotosFor(`bore:${boreId}`);
   await dbDelete('soilBoreholes', boreId);
 }
 
@@ -482,8 +506,7 @@ async function showLocationsSideMenu(projectId) {
       el('span', {}, l.locationId || '(new)'),
       el('button', { class: 'del-btn', onclick: async (e) => {
         e.stopPropagation();
-        if (await confirmDialog(`Are you sure you want to delete ${l.locationId || 'this location'}? This removes all its soil bores, samples, measurements and photos.`, 'Delete location', 'Delete', 'Cancel')) {
-          await cascadeDeleteLocation(l.id);
+        if (await guardedDelete({ title: 'Delete location', message: `This permanently deletes ${l.locationId || 'this location'} and all its soil bores, samples, measurements and photos.`, requiredText: l.locationId || 'DELETE', run: () => cascadeDeleteLocation(l.id) })) {
           close();
           if (state.currentLocationId === l.id) state.currentLocationId = null;
           screenLocations(projectId);
@@ -551,8 +574,7 @@ async function screenEditLocation(locId) {
 
   content.appendChild(el('div', { class: 'row', style: 'justify-content:flex-end' }, [
     el('button', { class: 'btn btn-danger btn-small', onclick: async () => {
-      if (await confirmDialog(`Are you sure you want to delete ${loc.locationId}? This removes all its soil bores, samples, measurements and photos.`, 'Delete location', 'Delete', 'Cancel')) {
-        await cascadeDeleteLocation(locId);
+      if (await guardedDelete({ title: 'Delete location', message: `This permanently deletes ${loc.locationId} and all its soil bores, samples, measurements and photos.`, requiredText: loc.locationId || 'DELETE', run: () => cascadeDeleteLocation(locId) })) {
         setDirty(false);
         toast('Location deleted');
         state.currentLocationId = null;
@@ -592,6 +614,8 @@ async function screenSpatialInfo(locId) {
   const proj = await dbGet('projects', loc.projectId);
   let spatial = await dbGet('spatial', locId);
   if (!spatial) spatial = { locationId: locId, gpsMode: 'device' };
+  const projZone = await getProjectZone(proj);
+  let accuracy = spatial.accuracy ?? null;
 
   $app().appendChild(header({ title: 'Spatial Info', breadcrumb: proj.projectName, subtitle: loc.locationId }));
   const content = el('div', { class: 'content' });
@@ -607,27 +631,49 @@ async function screenSpatialInfo(locId) {
   const eastingI = numInput('sp-e', spatial.easting ?? '');
   const latI = numInput('sp-lat', spatial.latitude ?? '');
   const lngI = numInput('sp-lng', spatial.longitude ?? '');
+  // Zone of the easting/northing shown. Set by GPS/map; chosen by the user for manual entry.
+  const zoneI = selectInput('sp-zone', ['', ...MGA_ZONES.map(String)], String(spatialZone(spatial) || projZone || ''));
+  const zoneMsg = el('div', { id: 'sp-zone-msg', class: 'zone-msg' });
+  const accEl = el('span', { class: 'accuracy' });
+  const selectBtn = el('button', { class: 'btn btn-primary', style: 'padding:10px 24px', onclick: () => captureGps() }, 'Select');
+  const isManual = () => document.querySelector('input[name="gps-mode"]:checked').value === 'manual';
+  const showAccuracy = () => { accEl.textContent = accuracy != null ? `Accuracy: ±${Math.round(accuracy)}m` : 'Accuracy: —'; };
+
+  function refreshZoneMsg() {
+    const zone = parseInt(zoneI.value) || null;
+    const actual = mgaZoneForLongitude(lngI.value);
+    let msg = '';
+    if (lngI.value !== '' && !actual) msg = 'This longitude is outside Australian MGA zones 49–56. Check the coordinates.';
+    else if (actual && zone && actual !== zone) msg = `This location is in Zone ${actual}, but its easting/northing are in Zone ${zone}. If most of the site is in Zone ${actual}, change the zone in Edit Project.`;
+    else if (projZone && zone && zone !== projZone) msg = `These coordinates are in Zone ${zone}, but the project uses Zone ${projZone}.`;
+    zoneMsg.textContent = msg ? '⚠ ' + msg : '';
+  }
+
   const applyReadonly = () => {
-    const manual = document.querySelector('input[name="gps-mode"]:checked').value === 'manual';
+    const manual = isManual();
     [northingI, eastingI, latI, lngI].forEach(i => { i.readOnly = !manual; });
+    zoneI.disabled = !manual;
     selectBtn.disabled = manual;
     selectBtn.style.background = manual ? '#ccc' : '#8BC34A';
     selectBtn.style.color = manual ? '#666' : '#fff';
   };
   modeRow.addEventListener('change', () => { applyReadonly(); setDirty(); });
+  // Typed coordinates no longer have a GPS accuracy.
+  [northingI, eastingI, latI, lngI].forEach(i => i.addEventListener('input', () => { accuracy = null; showAccuracy(); refreshZoneMsg(); }));
+  zoneI.addEventListener('change', refreshZoneMsg);
 
   content.appendChild(formRow('Northing:', northingI));
   content.appendChild(formRow('Easting:', eastingI));
+  content.appendChild(formRow('MGA Zone:', zoneI));
   content.appendChild(formRow('Latitude:', latI));
   content.appendChild(formRow('Longitude:', lngI));
-  content.appendChild(el('div', { class: 'text-small' }, 'MGA Zone 54 (GDA2020) — Easting/Northing in metres; Lat/Lng in decimal degrees (WGS84 ≈ GDA2020).'));
+  content.appendChild(zoneMsg);
+  content.appendChild(el('div', { class: 'text-small' }, 'GDA2020 / MGA — Easting/Northing in metres; Lat/Lng in decimal degrees (WGS84 ≈ GDA2020). The first location sets the project zone.'));
 
   content.appendChild(el('div', { style: 'margin-top:10px' }, 'Select coordinates from satellite map'));
   const mapDiv = el('div', { id: 'map' });
   content.appendChild(mapDiv);
 
-  const accEl = el('span', { class: 'accuracy' }, 'Accuracy: —');
-  const selectBtn = el('button', { class: 'btn btn-primary', style: 'padding:10px 24px', onclick: () => captureGps() }, 'Select');
   content.appendChild(el('div', { class: 'map-controls' }, [
     accEl,
     el('div', { class: 'spacer' }),
@@ -640,49 +686,65 @@ async function screenSpatialInfo(locId) {
   ]));
 
   content.appendChild(saveBar(async () => {
-    const mode = document.querySelector('input[name="gps-mode"]:checked').value;
-    spatial.gpsMode = mode;
-    spatial.northing = parseFloat(northingI.value) || null;
-    spatial.easting = parseFloat(eastingI.value) || null;
-    spatial.latitude = parseFloat(latI.value) || null;
-    spatial.longitude = parseFloat(lngI.value) || null;
+    const num = (v) => { const n = parseFloat(v); return isNaN(n) ? null : n; };
+    const easting = num(eastingI.value), northing = num(northingI.value);
+    const hasGrid = easting != null || northing != null;
+    if (hasGrid && !zoneI.value) {
+      await alertDialog('Select the MGA Zone that the easting and northing are in.', 'MGA Zone needed');
+      throw new Error('validation');
+    }
+    spatial.gpsMode = isManual() ? 'manual' : 'device';
+    spatial.northing = northing;
+    spatial.easting = easting;
+    spatial.latitude = num(latI.value);
+    spatial.longitude = num(lngI.value);
+    spatial.accuracy = accuracy;
+    spatial.zone = hasGrid ? parseInt(zoneI.value) : null;
     spatial.notes = getVal('sp-notes');
     spatial.updatedAt = new Date().toISOString();
     await dbPut('spatial', spatial);
+    // The first coordinates in a project set its zone.
+    if (!proj.mgaZone && (projZone || spatial.zone)) {
+      proj.mgaZone = projZone || spatial.zone;
+      await dbPut('projects', proj);
+    }
   }));
 
   $app().appendChild(content);
   applyReadonly();
+  showAccuracy();
+  refreshZoneMsg();
 
-  // Init Leaflet map
-  setTimeout(() => initSpatialMap(spatial, (lat, lng, acc) => {
+  // Fills the form from a GPS fix or a map tap.
+  function setPosition(lat, lng, acc) {
+    const zone = projZone || mgaZoneForLongitude(lng);
+    const mga = latLngToMGA(lat, lng, zone);
     latI.value = lat.toFixed(6);
     lngI.value = lng.toFixed(6);
-    const mga = latLngToMGA(lat, lng);
-    northingI.value = mga.northing.toFixed(2);
-    eastingI.value = mga.easting.toFixed(2);
-    if (acc != null) accEl.textContent = `Accuracy: ±${Math.round(acc)}m`;
+    northingI.value = mga.northing != null ? mga.northing.toFixed(2) : '';
+    eastingI.value = mga.easting != null ? mga.easting.toFixed(2) : '';
+    zoneI.value = String(zone || '');
+    accuracy = acc != null ? Math.round(acc * 10) / 10 : null;
+    showAccuracy();
+    refreshZoneMsg();
     setDirty();
-  }), 100);
+  }
+
+  // Init Leaflet map
+  setTimeout(() => { if (document.getElementById('map')) initSpatialMap(spatial, setPosition); }, 100);
 
   async function captureGps() {
     if (!navigator.geolocation) { await alertDialog('Geolocation not available on this device.', 'Error'); return; }
     selectBtn.textContent = '…';
     navigator.geolocation.getCurrentPosition((pos) => {
-      const { latitude, longitude, accuracy } = pos.coords;
-      latI.value = latitude.toFixed(6);
-      lngI.value = longitude.toFixed(6);
-      const mga = latLngToMGA(latitude, longitude);
-      northingI.value = mga.northing.toFixed(2);
-      eastingI.value = mga.easting.toFixed(2);
-      accEl.textContent = `Accuracy: ±${Math.round(accuracy)}m`;
+      const { latitude, longitude, accuracy: acc } = pos.coords;
+      setPosition(latitude, longitude, acc);
       if (window._locDatMap) {
         window._locDatMap.setView([latitude, longitude], 18);
         if (window._locDatMarker) window._locDatMarker.setLatLng([latitude, longitude]);
         else window._locDatMarker = L.marker([latitude, longitude]).addTo(window._locDatMap);
       }
       selectBtn.textContent = 'Select';
-      setDirty();
     }, (err) => {
       selectBtn.textContent = 'Select';
       alertDialog('GPS error: ' + err.message, 'GPS');

@@ -1,22 +1,65 @@
 // ===== LocDat main application =====
 'use strict';
 
-// ----- Configure proj4 for GDA2020 MGA Zone 54 -----
+// ----- Coordinates: GDA2020 / MGA, zone selectable (see config.js) -----
 function setupProj4() {
   if (typeof proj4 === 'undefined') return false;
-  proj4.defs('MGA54', '+proj=utm +zone=54 +south +ellps=GRS80 +units=m +no_defs');
+  for (const z of MGA_ZONES) {
+    proj4.defs('MGA' + z, `+proj=utm +zone=${z} +south +ellps=GRS80 +units=m +no_defs`);
+  }
   return true;
 }
 const _proj4Ready = setupProj4();
-function latLngToMGA(lat, lng) {
-  if (!_proj4Ready || typeof proj4 === 'undefined') return { easting: null, northing: null };
-  const [e, n] = proj4('EPSG:4326', 'MGA54', [lng, lat]);
+function latLngToMGA(lat, lng, zone) {
+  if (!_proj4Ready || !MGA_ZONES.includes(zone)) return { easting: null, northing: null };
+  const [e, n] = proj4('EPSG:4326', 'MGA' + zone, [lng, lat]);
   return { easting: e, northing: n };
 }
-function mgaToLatLng(easting, northing) {
-  if (!_proj4Ready || typeof proj4 === 'undefined') return { lat: null, lng: null };
-  const [lng, lat] = proj4('MGA54', 'EPSG:4326', [easting, northing]);
-  return { lat, lng };
+// MGA zone containing a longitude, or null if outside the supported zones.
+function mgaZoneForLongitude(lng) {
+  const v = parseFloat(lng);
+  if (isNaN(v)) return null;
+  const z = Math.floor((v + 180) / 6) + 1;
+  return MGA_ZONES.includes(z) ? z : null;
+}
+// Grid zone a stored spatial record's easting/northing are in. Records saved before
+// v0.5.6 have no zone; those versions always calculated in Zone 54.
+function spatialZone(sp) {
+  if (!sp) return null;
+  if (sp.zone) return sp.zone;
+  return (sp.easting != null || sp.northing != null) ? 54 : null;
+}
+// The project's zone: its own setting, else the zone already used by its locations, else null.
+async function getProjectZone(proj) {
+  if (!proj) return null;
+  if (proj.mgaZone) return proj.mgaZone;
+  for (const loc of await dbGetAllByIndex('locations', 'projectId', proj.id)) {
+    const z = spatialZone(await dbGet('spatial', loc.id));
+    if (z) return z;
+  }
+  return null;
+}
+// Moves a project's locations to a new zone. GPS/map records are recalculated from their
+// latitude/longitude. Manually entered coordinates are never altered; they keep their zone.
+async function reprojectProject(projectId, zone) {
+  const result = { recalculated: 0, manualLeft: [] };
+  for (const loc of await dbGetAllByIndex('locations', 'projectId', projectId)) {
+    const sp = await dbGet('spatial', loc.id);
+    const current = spatialZone(sp);
+    if (!current || current === zone) continue;
+    if (sp.gpsMode === 'manual' || sp.latitude == null || sp.longitude == null) {
+      result.manualLeft.push(loc.locationId);
+      continue;
+    }
+    const mga = latLngToMGA(sp.latitude, sp.longitude, zone);
+    sp.easting = +mga.easting.toFixed(2);
+    sp.northing = +mga.northing.toFixed(2);
+    sp.zone = zone;
+    sp.updatedAt = new Date().toISOString();
+    await dbPut('spatial', sp);
+    result.recalculated++;
+  }
+  return result;
 }
 
 // ===== Authentication (password-only) =====
@@ -488,8 +531,9 @@ function getButtonGroupVal(id) {
 function getVal(id) { const e = document.getElementById(id); return e ? e.value : ''; }
 
 // ===== Modals / dialogs =====
-function modal(content) {
-  const overlay = el('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) close(); } }, [
+// onDismiss runs if the user taps outside the dialog.
+function modal(content, onDismiss) {
+  const overlay = el('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) { close(); if (onDismiss) onDismiss(); } } }, [
     el('div', { class: 'modal' }, content)
   ]);
   function close() { overlay.remove(); }
@@ -506,7 +550,7 @@ function confirmDialog(message, title = 'Confirm', yesLabel = 'Yes', noLabel = '
         el('button', { class: 'btn', onclick: () => { m.close(); resolve(false); } }, noLabel),
         el('button', { class: 'btn btn-danger', onclick: () => { m.close(); resolve(true); } }, yesLabel)
       ])
-    ]);
+    ], () => resolve(false));
   });
 }
 
@@ -518,7 +562,7 @@ function alertDialog(message, title = 'Notice') {
       el('div', { class: 'modal-actions' }, [
         el('button', { class: 'btn btn-primary', onclick: () => { m.close(); resolve(); } }, 'OK')
       ])
-    ]);
+    ], () => resolve());
   });
 }
 

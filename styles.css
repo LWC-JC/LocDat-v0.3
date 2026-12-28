@@ -6,7 +6,7 @@ body { overscroll-behavior: none; }
 #app { min-height: 100%; display: flex; flex-direction: column; }
 
 /* --- Header --- */
-.header { background: #fff; border-bottom: 1px solid #ddd; padding: 8px 12px; position: sticky; top: 0; z-index: 10; }
+.header { background: #fff; border-bottom: 1px solid #ddd; padding: 8px 12px; position: sticky; top: var(--banner-h, 0px); z-index: 10; }
 .header .hdr-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .header .hdr-label { font-size: 13px; color: #666; margin-right: auto; padding-left: 4px; }
 .header .hdr-logo { font-family: Georgia, serif; font-size: 20px; color: #8BC34A; font-weight: bold; }
@@ -74,9 +74,9 @@ body { overscroll-behavior: none; }
 
 /* --- Modals --- */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.modal { background: #fff; border-radius: 10px; padding: 20px; max-width: 360px; width: 100%; box-shadow: 0 6px 20px rgba(0,0,0,0.2); }
+.modal { max-height: 100%; overflow-y: auto; box-sizing: border-box; background: #fff; border-radius: 10px; padding: 20px; max-width: 360px; width: 100%; box-shadow: 0 6px 20px rgba(0,0,0,0.2); }
 .modal h3 { margin-top: 0; font-size: 18px; color: #222; }
-.modal p { color: #444; line-height: 1.4; }
+.modal p { color: #444; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
 .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
 .modal-picker { max-width: 340px; width: 100%; max-height: 70vh; overflow-y: auto; }
 .modal-picker h3 { text-align: center; margin-bottom: 16px; }
@@ -249,3 +249,9 @@ body { overscroll-behavior: none; }
 /* --- DateTime control --- */
 .dt-control { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; flex: 1; }
 .dt-control input { flex: 1; min-width: 120px; }
+
+/* --- Storage warning banner and zone message (v0.5.6) --- */
+body { padding-top: var(--banner-h, 0px); box-sizing: border-box; }
+.storage-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 40; background: #C0392B; color: #fff; padding: 8px 12px; font-size: 13px; line-height: 1.35; display: flex; align-items: center; gap: 10px; }
+.storage-banner-btn { background: #fff; color: #C0392B; border: 0; border-radius: 14px; padding: 6px 12px; font-weight: 600; font-size: 13px; white-space: nowrap; }
+.zone-msg { color: #A33A00; font-size: 14px; font-weight: 600; margin: 6px 0; }

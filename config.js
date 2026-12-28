@@ -1,8 +1,33 @@
 // ===== LocDat configuration (from Configuration.xlsx) =====
-const APP_VERSION = '0.5.5';
+const APP_VERSION = '0.5.6';
 const APP_STAGE = 'Beta';
+
+// ---------------------------------------------------------------------------
+// TEMPORARY AUTHENTICATION — public gist, testing only.
+// This is NOT access control: the password is publicly readable and validated
+// client-side. Remove once LocDat is hosted behind the LWC Entra ID gate.
+// See: LocDat_M365_Auth_Hosting_Guide.md
+// ---------------------------------------------------------------------------
 const AUTH_CONFIG_URL = 'https://gist.githubusercontent.com/LWC-JC/5d9ec7b11578ed9007c22dfa5a54c508/raw/locdat-auth.json';
 const AUTH_CACHE_DAYS = 7;
+
+// ---------------------------------------------------------------------------
+// Coordinate reference system  (v0.5.6)
+// MGA (Map Grid of Australia) zone n spans longitude (6n - 186)°E to (6n - 180)°E.
+//   Zone 52 = 126–132°E   Zone 53 = 132–138°E   Zone 54 = 138–144°E
+// South Australia spans zones 52, 53 and 54, so the zone must not be hardcoded.
+// The zone is stored on the PROJECT and auto-suggested from the first captured
+// location's longitude, so a single dataset uses one consistent grid.
+//
+// NOTE ON DATUM: device GNSS reports WGS84/ITRF. LocDat projects those coordinates
+// onto the GDA2020 grid without applying a datum transformation. The resulting
+// difference is on the order of tenths of a metre (Australian plate motion since
+// epoch 2020.0) — well inside handset GPS accuracy of roughly ±3–10 m, but be aware
+// the exported "GDA2020" label is a projection, not a transformation.
+// ---------------------------------------------------------------------------
+const MGA_ZONES = [49, 50, 51, 52, 53, 54, 55, 56];
+const DEFAULT_MGA_ZONE = 54;     // Adelaide / eastern SA
+const COORD_DATUM = 'GDA2020';
 
 const LITH_CONFIG = {
   majorConstituents: ['CLAY', 'SILT', 'SAND', 'GRAVEL', 'COBBLE'],

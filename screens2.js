@@ -9,8 +9,7 @@ async function screenSoilBorehole(boreId) {
   const content = el('div', { class: 'content' });
   content.appendChild(el('div', { class: 'row', style: 'justify-content:flex-end' }, [
     el('button', { class: 'btn btn-danger btn-small', onclick: async () => {
-      if (await confirmDialog(`Are you sure you want to delete ${bore.boreholeId}? This removes all lithology layers, samples, field measurements and photos for this bore.`, 'Delete soil bore', 'Delete', 'Cancel')) {
-        await cascadeDeleteBorehole(boreId);
+      if (await guardedDelete({ title: 'Delete soil bore', message: `This permanently deletes ${bore.boreholeId || 'this soil bore'} and all its lithology layers, samples, field measurements and photos.`, run: () => cascadeDeleteBorehole(boreId) })) {
         setDirty(false);
         toast('Soil bore deleted');
         navBack();
@@ -328,6 +327,12 @@ async function nextDuplicateId(projectId, dupType) {
   return nextAutoId(prefix, allIds);
 }
 
+// Record ID of the primary sample a new duplicate belongs to. A duplicate made from
+// another duplicate shares that duplicate's parent.
+function parentRecIdForDuplicate(s) {
+  return ['Field_D', 'Interlab_D'].includes(s.sampleType) ? (s.parentRecId ?? null) : s.id;
+}
+
 // Row for lithology buttonGroup — label above, buttons wrap below
 function lithBgRow(label, id, options, value) {
   return el('div', { class: 'form-field vertical lith-bg-row' }, [
@@ -524,6 +529,7 @@ async function screenSoilBoreSample(sampleId) {
   const dupAction = async (dupType) => {
     const dup = { ...s };
     delete dup.id;
+    dup.parentRecId = parentRecIdForDuplicate(s);
     dup.sampleType = dupType;
     dup.sampleId = await nextDuplicateId(loc.projectId, dupType);
     dup.createdAt = new Date().toISOString();

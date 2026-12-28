@@ -1,5 +1,6 @@
 // ===== Screen: Login =====
 function screenLogin() {
+  setBannerAllowed(false);
   clearApp();
   const content = el('div', { class: 'content', style: 'max-width:400px; margin:80px auto; text-align:center; padding:24px' });
   
@@ -134,6 +135,7 @@ async function screenSoilSample(sampId) {
   const ssDupAction = async (dupType) => {
     const dup = { ...s };
     delete dup.id;
+    dup.parentRecId = parentRecIdForDuplicate(s);
     dup.sampleType = dupType;
     dup.sampleId = await nextDuplicateId(loc.projectId, dupType);
     dup.createdAt = new Date().toISOString();
@@ -349,7 +351,7 @@ async function screenExport() {
     // header row
     const hdrCheckbox = el('input', { type: 'checkbox', class: 'export-checkbox' });
     hdrCheckbox.addEventListener('change', () => {
-      treeContainer.querySelectorAll('.export-checkbox').forEach(cb => { cb.checked = hdrCheckbox.checked; cb.dispatchEvent(new Event('change')); });
+      treeContainer.querySelectorAll('.export-checkbox').forEach(cb => { if (cb === hdrCheckbox) return; cb.checked = hdrCheckbox.checked; cb.dispatchEvent(new Event('change')); });
     });
     treeContainer.appendChild(el('div', { class: 'export-header' }, [
       el('span', { class: 'name' }, 'All Project Data'),
@@ -362,6 +364,7 @@ async function screenExport() {
       if ((await dbGetAllByIndex('soilSamples', 'locationId', loc.id)).length) locGroups.add('soilSample');
       if ((await dbGetAllByIndex('gwSamples', 'locationId', loc.id)).length) locGroups.add('gwSample');
       if ((await dbGetAllByIndex('svSamples', 'locationId', loc.id)).length) locGroups.add('svSample');
+      if ((await dbGetAllByIndex('otherSamples', 'locationId', loc.id)).length) locGroups.add('otherSample');
       if ((await dbGetAllByIndex('gwWellGauges', 'locationId', loc.id)).length) locGroups.add('gwWellGauge');
       if ((await dbGetAllByIndex('fieldMeasurements', 'locationId', loc.id)).length) locGroups.add('fieldMeasurement');
       if ((await dbGetAllByIndex('customRecords', 'locationId', loc.id)).length) locGroups.add('custom1');
@@ -386,6 +389,7 @@ async function screenExport() {
         soilSample: 'Soil Samples',
         gwSample: 'Water Samples',
         svSample: 'Soil Vapour Samples',
+        otherSample: 'Other Samples',
         gwWellGauge: 'Groundwater Well Gauges',
         fieldMeasurement: 'Field Measurements',
         waterParams: 'Water Parameters',
@@ -439,17 +443,18 @@ async function exportXlsx(projectId, selLocs) {
   for (const { locId } of selLocs) {
     const loc = await dbGet('locations', locId);
     const sp = (await dbGet('spatial', locId)) || {};
+    const zone = spatialZone(sp);   // the zone this row's easting/northing are actually in
     locRows.push([
       loc.locationId, loc.siteName, loc.alternateName, loc.description,
       sp.latitude ?? '', sp.longitude ?? '', sp.easting ?? '', sp.northing ?? '',
-      'GDA2020', 'MGA54', sp.gpsMode || '', sp.accuracy ?? '', loc.notes
+      COORD_DATUM, zone ? 'MGA' + zone : '', sp.gpsMode || '', sp.accuracy ?? '', loc.notes
     ]);
   }
   if (locRows.length > 1) sheets['Locations'] = locRows;
 
   // ----- Schemas for the rest -----
   const boreRows = [['Location_Code', 'Borehole_ID', 'Drill_Date', 'Driller', 'Drilling_Method', 'Logger', 'Total_Depth_m', 'Notes']];
-  const lithRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Fill_Natural', 'Major_Constituent', 'Minor_Constituents', 'Grain_Size', 'Plasticity', 'Primary_Colour', 'Combination', 'Secondary_Colour', 'Colour_Shade', 'Moisture', 'Consistency_Cohesive', 'Consistency_Non_Cohesive', 'Grading', 'Particle_Shape', 'Inclusion_1', 'Inclusion_1_Amount', 'Inclusion_2', 'Inclusion_2_Amount', 'Inclusion_3', 'Inclusion_3_Amount', 'Notes']];
+  const lithRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Fill_Natural', 'Major_Constituent', 'Minor_Constituents', 'Grain_Size', 'Plasticity', 'Primary_Colour', 'Combination', 'Secondary_Colour', 'Colour_Shade', 'Moisture', 'Consistency_Cohesive', 'Consistency_Non_Cohesive', 'Grading', 'Particle_Shape', 'Inclusion_1', 'Inclusion_1_Amount', 'Inclusion_2', 'Inclusion_2_Amount', 'Inclusion_3', 'Inclusion_3_Amount', 'Notes', 'Odour', 'Staining']];
   const sampleRows = [['Sample_ID', 'COC_Batch_Name', 'Location_Code', 'Borehole_ID', 'Parent_Sample_ID', 'Sampled_Date_Time', 'Depth', 'Depth_Lower', 'Sample_Matrix', 'Sample_Type', 'Sample_Method', 'Sampler', 'Sample_Code', 'Containers', 'Notes']];
   const fmRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Date_Time', 'Measurement_Type', 'Measurement', 'Units', 'Notes']];
   const customRows = [['Location_Code', 'Attribute_Type', 'Value', 'Date_Time', 'Notes']];
@@ -459,16 +464,27 @@ async function exportXlsx(projectId, selLocs) {
   // Build batch name lookup for export
   const batchNameMap = await buildBatchNameMap(projectId);
 
+  // Parent sample ID for a duplicate. pool = samples of the same kind from the same bore/location.
+  // Uses the link stored when the duplicate was created. Without a link (duplicates made before
+  // v0.5.6, or typed in by hand) it matches on depth, then date/time, and only accepts a single
+  // match: a wrong parent would give a wrong RPD, so an unclear one is left blank and reported.
+  const noParent = [];
   function parentFor(s, pool) {
-    if (s.sampleType === 'Field_D' || s.sampleType === 'Interlab_D') {
-      return pool.find(x => Math.abs((x.depthFrom||0) - (s.depthFrom||0)) < 1e-6 && x.sampleType === 'Normal')?.sampleId || '';
-    }
+    if (s.sampleType !== 'Field_D' && s.sampleType !== 'Interlab_D') return '';
+    const normals = pool.filter(x => x.sampleType === 'Normal');
+    const linked = s.parentRecId != null ? normals.find(x => x.id === s.parentRecId) : null;
+    if (linked) return linked.sampleId;
+    const same = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) < 1e-6;
+    let m = normals.filter(x => same(x.depthFrom, s.depthFrom) && same(x.depthTo, s.depthTo));
+    if (m.length > 1) m = m.filter(x => x.dateTime && x.dateTime === s.dateTime);
+    if (m.length === 1) return m[0].sampleId;
+    noParent.push(s.sampleId || '(no ID)');
     return '';
   }
   function fmtContainers(c) { return Array.isArray(c) ? c.join('; ') : (c || ''); }
-  function sRow(s, loc, boreId, matrix) {
+  function sRow(s, loc, boreId, matrix, pool) {
     const batchName = s.cocBatchId ? (batchNameMap.get(s.cocBatchId) || '') : '';
-    return [s.sampleId, batchName, loc.locationId, boreId || '', parentFor(s, []), s.dateTime, s.depthFrom, s.depthTo, s.sampleMatrix || matrix, s.sampleType, s.sampleMethod, s.sampler, s.sampleCode, fmtContainers(s.containers), s.notes];
+    return [s.sampleId, batchName, loc.locationId, boreId || '', parentFor(s, pool), s.dateTime, s.depthFrom, s.depthTo, s.sampleMatrix || matrix, s.sampleType, s.sampleMethod, s.sampler, s.sampleCode, fmtContainers(s.containers), s.notes];
   }
 
   for (const { locId, groups } of selLocs) {
@@ -480,10 +496,10 @@ async function exportXlsx(projectId, selLocs) {
         const liths = await dbGetAllByIndex('soilLithologies', 'boreholeId', b.id);
         liths.sort((a, b) => (a.depthFrom || 0) - (b.depthFrom || 0));
         for (const l of liths) {
-          lithRows.push([loc.locationId, b.boreholeId, l.depthFrom, l.depthTo, l.fillNatural || '', l.majorConstituent, l.minorConstituents, l.grainSize, l.plasticity, l.primaryColour, l.combination, l.secondaryColour, l.colourShade, l.moisture, l.consistencyCohesive, l.consistencyNonCohesive, l.grading, l.particleShape, l.inclusion1, l.inclusion1Amount, l.inclusion2, l.inclusion2Amount, l.inclusion3, l.inclusion3Amount, l.notes]);
+          lithRows.push([loc.locationId, b.boreholeId, l.depthFrom, l.depthTo, l.fillNatural || '', l.majorConstituent, l.minorConstituents, l.grainSize, l.plasticity, l.primaryColour, l.combination, l.secondaryColour, l.colourShade, l.moisture, l.consistencyCohesive, l.consistencyNonCohesive, l.grading, l.particleShape, l.inclusion1, l.inclusion1Amount, l.inclusion2, l.inclusion2Amount, l.inclusion3, l.inclusion3Amount, l.notes, l.odour || '', l.staining || '']);
         }
         const samps = await dbGetAllByIndex('soilBoreSamples', 'boreholeId', b.id);
-        for (const s of samps) sampleRows.push(sRow(s, loc, b.boreholeId, 'Soil'));
+        for (const s of samps) sampleRows.push(sRow(s, loc, b.boreholeId, 'Soil', samps));
         const bfms = await dbGetAllByIndex('soilBoreFieldMeas', 'boreholeId', b.id);
         for (const f of bfms) {
           fmRows.push([loc.locationId, b.boreholeId, f.depthFrom, f.depthTo, f.dateTime, f.measurementType, f.measurement, f.units, f.notes]);
@@ -496,19 +512,19 @@ async function exportXlsx(projectId, selLocs) {
     }
     if (groups.includes('soilSample')) {
       const samps = await dbGetAllByIndex('soilSamples', 'locationId', locId);
-      for (const s of samps) sampleRows.push(sRow(s, loc, '', 'Soil'));
+      for (const s of samps) sampleRows.push(sRow(s, loc, '', 'Soil', samps));
     }
     if (groups.includes('gwSample')) {
       const samps = await dbGetAllByIndex('gwSamples', 'locationId', locId);
-      for (const s of samps) sampleRows.push(sRow(s, loc, '', 'Water'));
+      for (const s of samps) sampleRows.push(sRow(s, loc, '', 'Water', samps));
     }
     if (groups.includes('svSample')) {
       const samps = await dbGetAllByIndex('svSamples', 'locationId', locId);
-      for (const s of samps) sampleRows.push(sRow(s, loc, '', 'Gas'));
+      for (const s of samps) sampleRows.push(sRow(s, loc, '', 'Gas', samps));
     }
     if (groups.includes('otherSample')) {
       const samps = await dbGetAllByIndex('otherSamples', 'locationId', locId);
-      for (const s of samps) sampleRows.push(sRow(s, loc, '', s.sampleMatrix || 'Other'));
+      for (const s of samps) sampleRows.push(sRow(s, loc, '', s.sampleMatrix || 'Other', samps));
     }
     if (groups.includes('gwWellGauge')) {
       const gauges = await dbGetAllByIndex('gwWellGauges', 'locationId', locId);
@@ -616,6 +632,9 @@ async function exportXlsx(projectId, selLocs) {
   const filename = `${proj.projectNumber}_LocDat_Export.xlsx`;
   triggerDownload(blob, filename);
   toast(`Exported ${Object.keys(sheets).length} sheet(s) → ${filename}`);
+  if (noParent.length) {
+    await alertDialog(`The export is complete, but the parent sample could not be identified for these duplicates. Parent_Sample_ID is blank for: ${noParent.join(', ')}`, 'Check duplicates');
+  }
 }
 
 function triggerDownload(blob, filename) {
@@ -925,6 +944,7 @@ function buildMatrixSampleScreen(config) {
     const dupAction = async (dupType) => {
       const dup = { ...s };
       delete dup.id;
+      dup.parentRecId = parentRecIdForDuplicate(s);
       dup.sampleType = dupType;
       dup.sampleId = await nextDuplicateId(loc.projectId, dupType);
       dup.createdAt = new Date().toISOString();
@@ -1142,6 +1162,7 @@ async function initApp() {
   try {
     await openDB();
     await getSettings(); // initialize defaults
+    initStoragePersistence(); // not awaited: must never delay startup
     
     // Check authentication status
     const authStatus = await checkAuthStatus();
@@ -1152,7 +1173,7 @@ async function initApp() {
     }
   } catch (err) {
     console.error(err);
-    showFatalError(`<h2 style="color:#E0594E">Error initialising app</h2><p>${err.message || err}</p><p>Try clearing this site's data in Chrome settings, then reload.</p>`);
+    showRecoveryScreen(err);
   }
 }
 
