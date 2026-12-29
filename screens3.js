@@ -332,8 +332,9 @@ async function screenExport() {
   const treeContainer = el('div', { class: 'export-tree' });
   content.appendChild(treeContainer);
 
-  const btnRow = el('div', { style: 'display:flex; gap:10px; margin-top:16px; justify-content:space-between' }, [
+  const btnRow = el('div', { style: 'display:flex; gap:10px; margin-top:16px; justify-content:space-between; flex-wrap:wrap' }, [
     el('button', { class: 'btn btn-primary', onclick: runExport }, 'Export to Excel (.xlsx)'),
+    el('button', { class: 'btn', onclick: () => navigate(screenBorelogExport, parseInt(getVal('exp-proj'))) }, 'Export Field Borelogs (PDF)'),
     el('button', { class: 'btn', onclick: () => navigate(screenPhotoExport, parseInt(getVal('exp-proj'))) }, 'Export Photos as Zip')
   ]);
   content.appendChild(btnRow);

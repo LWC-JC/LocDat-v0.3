@@ -63,6 +63,7 @@ LocDat asks the browser to protect its data from automatic clean-up. If that is 
 **Export Data** on the home screen produces:
 
 - A single **Excel workbook (.xlsx)** with one sheet per data category — Project, Locations, Soil Boreholes, Soil Lithology, Samples, Field Measurements, GW Well Gauges, GW Well Construction, Water Parameters, COC Batches, COC QC Samples, Daily Field Notes, Custom. Column headings are ESDAT-aligned where applicable.
+- **Field Borelogs (.pdf)**: a printable A4 summary of each selected soil bore. See *Field Borelog* below.
 - A single **photos zip (.zip)** containing every selected photo. Filenames embed the date/time and source (location, sample, borehole) for traceability.
 
 **Export is not a backup** — it is a one-way extract and cannot be loaded back into the app. Use Backup / Restore for recovery.
@@ -115,7 +116,21 @@ The last row of the Water Parameters table compares the last two readings of eac
 
 **Log / Sample Borehole** and **GW Well Construction** on the Soil Bore screen save any edits before opening.
 
-## Known limitations (v0.6.1)
+## Field Borelog (v0.6.2)
+
+**Export Data → Export Field Borelogs (PDF)**, then tick the bores. One bore saves as a PDF; two or more save as a zip with one PDF per bore. It works offline.
+
+Each A4 page shows project, location, bore and well details, then depth, lithology, PID, samples and GW well drawn to scale. The export date and time are in the footer. It is a field record for initial review, not a final borelog.
+
+- The scale is chosen so the whole bore fits on one page where the text stays readable. The Scale and Interval settings on the Borehole Overview are not used.
+- A line joins text to its true depth when the text has had to move. Very long notes continue on a Notes page.
+- Lithology includes consistency, plasticity, odour, staining and layer notes, which the on-screen overview leaves out.
+- The well column shows annulus fill and screen side by side. Casing is not drawn because no casing depths are recorded.
+- Characters outside the Western European set, such as emoji, print as `?`.
+
+`borelog.js` builds the PDF. `jspdf.umd.min.js` is jsPDF 4.2.1 (MIT licence), unmodified and stored in the app folder. **Both must be uploaded with the other files.**
+
+## Known limitations (v0.6.2)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.
