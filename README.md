@@ -109,7 +109,13 @@ Copied bores and layers show "Copied from…" on screen and in the `Copied_From`
 
 The last row of the Water Parameters table compares the last two readings of each parameter: EC within 3%, pH 0.05, DO 10%, redox 10 mV, temperature 0.5 °C. Limits are inclusive. EC and DO are (latest − previous) ÷ previous. A dash means there are not two comparable readings from the same day. Variance is not exported.
 
-## Known limitations (v0.6.0)
+## Well construction (v0.6.1)
+
+**GW Well Construction** records surface completion (Gatic or Standpipe), casing diameter in mm and casing material (PVC, Steel or Other). They export as `Surface_Completion`, `Casing_Diameter_mm` and `Casing_Material`, the last three columns of the *GW Well Construction* sheet. A material typed under Other exports as `Other: <text>`.
+
+**Log / Sample Borehole** and **GW Well Construction** on the Soil Bore screen save any edits before opening.
+
+## Known limitations (v0.6.1)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.

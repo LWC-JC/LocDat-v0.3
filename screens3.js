@@ -459,7 +459,7 @@ async function exportXlsx(projectId, selLocs) {
   const fmRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Date_Time', 'Measurement_Type', 'Measurement', 'Units', 'Notes']];
   const customRows = [['Location_Code', 'Attribute_Type', 'Value', 'Date_Time', 'Notes']];
   const gaugeRows = [['Location_Code', 'Gauge_Date_Time', 'Well_Depth_m', 'Depth_To_Water_m', 'Standing_Water_Level_m', 'Notes']];
-  const wellRows = [['Location_Code', 'Borehole_ID', 'Water_Intersection_Depth_m', 'Screen_From_m', 'Screen_To_m', 'Sand_From_m', 'Sand_To_m', 'Bentonite_From_m', 'Bentonite_To_m', 'Grout_From_m', 'Grout_To_m', 'Backfill_From_m', 'Backfill_To_m', 'Notes']];
+  const wellRows = [['Location_Code', 'Borehole_ID', 'Water_Intersection_Depth_m', 'Screen_From_m', 'Screen_To_m', 'Sand_From_m', 'Sand_To_m', 'Bentonite_From_m', 'Bentonite_To_m', 'Grout_From_m', 'Grout_To_m', 'Backfill_From_m', 'Backfill_To_m', 'Notes', 'Surface_Completion', 'Casing_Diameter_mm', 'Casing_Material']];
 
   // Build batch name lookup for export
   const batchNameMap = await buildBatchNameMap(projectId);
@@ -506,7 +506,8 @@ async function exportXlsx(projectId, selLocs) {
         }
         const wc = await dbGet('wellConstruction', b.id);
         if (wc) {
-          wellRows.push([loc.locationId, b.boreholeId, wc.waterIntersectionDepth, wc.screenFrom, wc.screenTo, wc.sandFrom, wc.sandTo, wc.bentoniteFrom, wc.bentoniteTo, wc.groutFrom, wc.groutTo, wc.backfillFrom, wc.backfillTo, wc.notes]);
+          const casing = wc.casingMaterialOther ? `Other: ${wc.casingMaterialOther}` : (wc.casingMaterial || '');
+          wellRows.push([loc.locationId, b.boreholeId, wc.waterIntersectionDepth, wc.screenFrom, wc.screenTo, wc.sandFrom, wc.sandTo, wc.bentoniteFrom, wc.bentoniteTo, wc.groutFrom, wc.groutTo, wc.backfillFrom, wc.backfillTo, wc.notes, wc.surfaceCompletion || '', wc.casingDiameter, casing]);
         }
       }
     }

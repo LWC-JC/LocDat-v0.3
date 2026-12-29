@@ -111,3 +111,8 @@ GW Well Construction,Interval,Sand
 GW Well Construction,Interval,Bentonite
 GW Well Construction,Interval,Grout
 GW Well Construction,Interval,Backfill
+GW Well Construction,Surface Completion,Gatic
+GW Well Construction,Surface Completion,Standpipe
+GW Well Construction,Casing Material,PVC
+GW Well Construction,Casing Material,Steel
+GW Well Construction,Casing Material,Other

@@ -53,7 +53,7 @@ async function screenSoilBorehole(boreId) {
     textArea('bore-notes', bore.notes || '')
   ]));
 
-  content.appendChild(saveBar(async () => {
+  const saveBore = async () => {
     bore.boreholeId = getVal('bore-id').trim() || bore.boreholeId;
     bore.drillDate = drillDateI.value;
     bore.driller = getVal('bore-driller');
@@ -63,12 +63,29 @@ async function screenSoilBorehole(boreId) {
     bore.notes = getVal('bore-notes');
     bore.updatedAt = new Date().toISOString();
     await dbPut('soilBoreholes', bore);
-  }));
+  };
+  content.appendChild(saveBar(saveBore));
+
+  // Save any edits, then open the next screen. If the save fails, stay here so nothing is lost.
+  const saveThenOpen = async (screenFn) => {
+    if (state.dirty) {
+      try {
+        await saveBore();
+      } catch (err) {
+        console.error(err);
+        await alertDialog('Error saving: ' + (err?.message || err), 'Error');
+        return;
+      }
+      setDirty(false);
+      toast('Saved');
+    }
+    navigate(screenFn, boreId);
+  };
 
   content.appendChild(el('div', { style: 'text-align:center; margin:20px 0' }, [
-    el('button', { class: 'btn btn-save', onclick: () => navigate(screenBoreholeOverview, boreId) }, 'Log / Sample Borehole'),
+    el('button', { class: 'btn btn-save', onclick: () => saveThenOpen(screenBoreholeOverview) }, 'Log / Sample Borehole'),
     el('div', { style: 'height:10px' }),
-    el('button', { class: 'btn', onclick: () => navigate(screenWellConstruction, boreId) }, 'GW Well Construction')
+    el('button', { class: 'btn', onclick: () => saveThenOpen(screenWellConstruction) }, 'GW Well Construction')
   ]));
 
   $app().appendChild(content);
@@ -261,6 +278,9 @@ async function screenBoreholeOverview(boreId) {
   // Determine if WC column should appear
   const hasWellData = !!(wc && (wc.waterIntersectionDepth != null || wc.screenFrom != null || wc.screenTo != null || wc.sandFrom != null || wc.sandTo != null || wc.bentoniteFrom != null || wc.bentoniteTo != null || wc.groutFrom != null || wc.groutTo != null || wc.backfillFrom != null || wc.backfillTo != null));
 
+  // Surface completion and casing have no depths, so they do not add a column
+  const hasWellRecord = hasWellData || !!(wc && (wc.surfaceCompletion || wc.casingMaterial || wc.casingDiameter != null || wc.notes));
+
   // Column assignments
   const COLS = { depth: 1, lith: 2, pid: 3, samp: 4, well: 5 };
   const colCount = hasWellData ? 5 : 4;
@@ -415,7 +435,7 @@ async function screenBoreholeOverview(boreId) {
 
   // Well construction link
   content.appendChild(el('div', { style: 'text-align:center; margin:16px 0' }, [
-    el('button', { class: 'btn', onclick: () => navigate(screenWellConstruction, boreId) }, (hasWellData ? 'Edit' : 'Add') + ' GW Well Construction')
+    el('button', { class: 'btn', onclick: () => navigate(screenWellConstruction, boreId) }, (hasWellRecord ? 'Edit' : 'Add') + ' GW Well Construction')
   ]));
 
   $app().appendChild(content);
@@ -797,6 +817,7 @@ async function screenWellConstruction(boreId) {
   if (!wc) wc = {
     boreholeId: boreId,
     waterIntersectionDepth: null,
+    surfaceCompletion: '', casingDiameter: null, casingMaterial: '', casingMaterialOther: '',
     screenFrom: null, screenTo: null,
     sandFrom: null, sandTo: null,
     bentoniteFrom: null, bentoniteTo: null,
@@ -818,6 +839,21 @@ async function screenWellConstruction(boreId) {
   ]));
 
   content.appendChild(formRow('Water Intersection Depth (m):', depthInputWithButtons('wc-wi', wc.waterIntersectionDepth ?? '')));
+
+  content.appendChild(formRow('Surface Completion:', buttonGroup('wc-surface', WC_SURFACE_COMPLETION, wc.surfaceCompletion || '')));
+  const diaI = numInput('wc-casingDia', wc.casingDiameter ?? '');
+  diaI.inputMode = 'decimal';
+  content.appendChild(formRow('Casing Diameter (mm):', el('div', { class: 'field-group' }, [diaI,
+    ...WC_CASING_DIAMETERS.map(d => el('button', { class: 'btn btn-small', type: 'button', onclick: () => { diaI.value = d; setDirty(); } }, String(d)))
+  ])));
+  const materialBg = buttonGroup('wc-casingMat', WC_CASING_MATERIAL, wc.casingMaterial || '');
+  content.appendChild(formRow('Casing Material:', materialBg));
+  const otherRow = formRow('Other Material:', textInput('wc-casingMatOther', wc.casingMaterialOther || ''));
+  const showOther = () => { otherRow.style.display = materialBg.dataset.value === 'Other' ? '' : 'none'; };
+  materialBg.addEventListener('click', showOther);
+  showOther();
+  content.appendChild(otherRow);
+
   const intervals = [
     ['Screen',     'screenFrom',    'screenTo'],
     ['Sand',       'sandFrom',      'sandTo'],
@@ -840,6 +876,10 @@ async function screenWellConstruction(boreId) {
 
   content.appendChild(saveBar(async () => {
     wc.waterIntersectionDepth = numVal('wc-wi');
+    wc.surfaceCompletion = getButtonGroupVal('wc-surface');
+    wc.casingDiameter = numVal('wc-casingDia');
+    wc.casingMaterial = getButtonGroupVal('wc-casingMat');
+    wc.casingMaterialOther = wc.casingMaterial === 'Other' ? getVal('wc-casingMatOther').trim() : '';
     for (const [, keyF, keyT] of intervals) {
       wc[keyF] = numVal('wc-' + keyF);
       wc[keyT] = numVal('wc-' + keyT);

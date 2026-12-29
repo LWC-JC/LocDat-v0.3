@@ -1,5 +1,5 @@
 // ===== LocDat configuration (from Configuration.xlsx) =====
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.6.1';
 const APP_STAGE = 'Beta';
 
 // ---------------------------------------------------------------------------
@@ -69,6 +69,11 @@ const WP_SHEEN         = ['No', 'Yes'];
 const WP_TURBIDITY     = ['Clear', 'Slight', 'Moderate', 'High'];
 const WP_COLOUR        = ['', 'Brown', 'Grey', 'Black', 'Other'];
 const WP_ABSTRACTION   = ['', 'Bailer', 'Pump', 'Surge block', 'Other'];
+
+// Well construction (v0.6.1)
+const WC_SURFACE_COMPLETION = ['Gatic', 'Standpipe'];
+const WC_CASING_MATERIAL    = ['PVC', 'Steel', 'Other'];
+const WC_CASING_DIAMETERS   = [50, 100];   // mm, quick buttons; any other size can be typed
 
 const MEASUREMENT_CONFIG = {
   types: ['', 'PID', 'RemScan'],

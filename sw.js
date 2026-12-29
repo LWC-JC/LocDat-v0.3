@@ -2,7 +2,7 @@
 // v0.5.6: added screens4.js, backup.js, logo.png and the app icons to the precache.
 // screens4.js contains screenProjectHub — the main navigation hub — so its absence
 // from the precache meant an interrupted first load could leave the app unusable offline.
-const CACHE_VERSION = 'locdat-v060';
+const CACHE_VERSION = 'locdat-v061';
 const CORE_ASSETS = [
   './',
   './index.html',
