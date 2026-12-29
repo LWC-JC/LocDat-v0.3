@@ -99,11 +99,22 @@ Deleting single records (a sample, lithology layer or COC batch) does not create
 
 `Parent_Sample_ID` uses the link stored when a duplicate is created. Duplicates made before v0.5.6, or typed in by hand, are matched on depth and date/time. If there is not exactly one match the cell is left blank and LocDat lists the sample.
 
-## Known limitations (v0.5.6)
+## Copy Borelog (v0.6)
+
+**Soil Bore → Copy Borelog** fills an empty bore from a borelog at another location in the same project. It copies drill date, driller, method, logger, total depth, notes and all lithology layers. PID, samples, well construction and photos are not copied. The button is only shown while the bore has no data.
+
+Copied bores and layers show "Copied from…" on screen and in the `Copied_From` column (last column) of the *Soil Boreholes* and *Soil Lithology* sheets. The note stays if the layer is edited afterwards.
+
+## Water parameter variance (v0.6)
+
+The last row of the Water Parameters table compares the last two readings of each parameter: EC within 3%, pH 0.05, DO 10%, redox 10 mV, temperature 0.5 °C. Limits are inclusive. EC and DO are (latest − previous) ÷ previous. A dash means there are not two comparable readings from the same day. Variance is not exported.
+
+## Known limitations (v0.6.0)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.
-- Dates and times are stored as text and can sort in the wrong order in the export.
+- Before v0.6, a reading of 0 was saved as blank. Those zeros cannot be recovered.
+- Soil bore IDs are numbered per device. Two tablets on one project can both create the same ID.
 - No checks on depth order, overlapping layers or repeated sample IDs.
 - Photos are not compressed. A full backup is built in memory and may fail with many photos.
 - `Standing_Water_Level_m` in the export is a copy of depth to water, not a reduced level.

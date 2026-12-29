@@ -431,9 +431,7 @@ function addAttrGroupBtn(projectId, locId, content) {
         m.close();
         // Create and open first record
         if (o.key === 'soilBorehole') {
-          const bore = { locationId: locId, boreholeId: '', drillDate: '', driller: '', drillingMethod: '', logger: '', totalDepth: null, scaleM: 1, intervalM: 0.1, notes: '', createdAt: new Date().toISOString() };
-          bore.id = await dbAdd('soilBoreholes', bore);
-          navigate(screenSoilBorehole, bore.id);
+          await createAndEditBorehole(locId);
         } else if (o.key === 'soilSample') {
           const samp = { locationId: locId, sampleId: '', depthFrom: 0, depthTo: 0, dateTime: '', sampleType: 'Normal', sampleMethod: '', sampler: '', sampleCode: '', notes: '', createdAt: new Date().toISOString() };
           samp.id = await dbAdd('soilSamples', samp);

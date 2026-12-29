@@ -17,7 +17,22 @@ async function screenSoilBorehole(boreId) {
     }}, 'Delete Soil Borehole')
   ]));
 
-  content.appendChild(formRow('Soil Borehole ID:', textInput('bore-id', bore.boreholeId)));
+  if (bore.copiedFrom) content.appendChild(copiedNote(bore.copiedFrom));
+  if (await isBoreEmpty(bore)) {
+    content.appendChild(el('div', { class: 'copy-bore' }, [
+      el('button', { class: 'btn', onclick: () => chooseBorelogToCopy(bore, loc) }, 'Copy Borelog'),
+      el('div', { class: 'text-small' }, 'Fill this bore from a borelog at another location in this project.')
+    ]));
+  }
+
+  const idI = textInput('bore-id', bore.boreholeId);
+  content.appendChild(el('div', { class: 'form-field' }, [
+    el('label', {}, 'Soil Borehole ID:'),
+    el('div', { class: 'field-group' }, [idI, el('button', { class: 'btn btn-small', onclick: async () => {
+      idI.value = await nextBoreId(loc.projectId, boreId);
+      setDirty();
+    }}, 'Auto')])
+  ]));
 
   const drillDateI = textInput('bore-date', bore.drillDate || '');
   const todayBtn = el('button', { class: 'btn btn-small', onclick: () => { drillDateI.value = todayStr(); setDirty(); }}, 'Today');
@@ -28,7 +43,7 @@ async function screenSoilBorehole(boreId) {
 
   content.appendChild(formRow('Driller:', textInput('bore-driller', bore.driller || '')));
   content.appendChild(formRow('Drilling Method:', textInput('bore-method', bore.drillingMethod || '')));
-  content.appendChild(formRow('Logger:', textInput('bore-logger', bore.logger || '')));
+  content.appendChild(await personRow('Logger:', 'bore-logger', bore.logger));
   content.appendChild(formRow('Total Depth (m):', depthInputWithButtons('bore-depth', bore.totalDepth ?? '')));
 
   content.appendChild(photoPreviewUI(`bore:${boreId}`, loc.projectId, `${loc.locationId}_${bore.boreholeId}`, 'Soil Borehole Photo'));
@@ -44,7 +59,7 @@ async function screenSoilBorehole(boreId) {
     bore.driller = getVal('bore-driller');
     bore.drillingMethod = getVal('bore-method');
     bore.logger = getVal('bore-logger');
-    bore.totalDepth = parseFloat(getVal('bore-depth')) || null;
+    bore.totalDepth = numVal('bore-depth');
     bore.notes = getVal('bore-notes');
     bore.updatedAt = new Date().toISOString();
     await dbPut('soilBoreholes', bore);
@@ -59,11 +74,119 @@ async function screenSoilBorehole(boreId) {
   $app().appendChild(content);
 }
 
-async function createAndEditBorehole(locId) {
+// Next soil bore ID, numbered across the whole project. exceptId leaves out the bore being
+// edited, so pressing Auto twice does not skip a number.
+async function nextBoreId(projectId, exceptId = null) {
   const settings = await getSettings();
-  const prefix = settings.autoIds?.soilBorePrefix || 'SB';
-  const existing = await dbGetAllByIndex('soilBoreholes', 'locationId', locId);
-  const id = nextAutoId(prefix, existing.map(e => e.boreholeId));
+  const ids = [];
+  for (const l of await dbGetAllByIndex('locations', 'projectId', projectId)) {
+    for (const b of await dbGetAllByIndex('soilBoreholes', 'locationId', l.id)) {
+      if (b.id !== exceptId) ids.push(b.boreholeId);
+    }
+  }
+  return nextAutoId(settings.autoIds?.soilBorePrefix || 'SB', ids);
+}
+
+// ===== Copy Borelog (v0.6) =====
+const BORE_COPY_FIELDS = ['drillDate', 'driller', 'drillingMethod', 'logger', 'totalDepth', 'notes', 'scaleM', 'intervalM'];
+
+// True if nothing has been recorded against the bore. The automatic ID and drill date don't count.
+async function isBoreEmpty(bore) {
+  if (bore.driller || bore.drillingMethod || bore.logger || bore.notes || bore.totalDepth != null) return false;
+  for (const store of ['soilLithologies', 'soilBoreSamples', 'soilBoreFieldMeas']) {
+    if ((await dbGetAllByIndex(store, 'boreholeId', bore.id)).length) return false;
+  }
+  if (await dbGet('wellConstruction', bore.id)) return false;
+  return (await getPhotosFor(`bore:${bore.id}`)).length === 0;
+}
+
+function copiedNote(c) {
+  return el('div', { class: 'copied-note' }, `Copied from ${c.label} on ${todayStr(new Date(c.at))}`);
+}
+
+async function chooseBorelogToCopy(bore, loc) {
+  // Text typed but not yet saved also counts as data.
+  if (['bore-driller', 'bore-method', 'bore-logger', 'bore-depth', 'bore-notes'].some(id => getVal(id).trim() !== '')) {
+    await alertDialog('This bore already has details entered. Clear them first to copy a borelog.', 'Copy Borelog');
+    return;
+  }
+  const items = [];
+  for (const l of await dbGetAllByIndex('locations', 'projectId', loc.projectId)) {
+    if (l.id === loc.id) continue;
+    for (const b of await dbGetAllByIndex('soilBoreholes', 'locationId', l.id)) {
+      const layers = await dbGetAllByIndex('soilLithologies', 'boreholeId', b.id);
+      items.push({ b, l, layers });
+    }
+  }
+  const byText = (x, y) => (x || '').localeCompare(y || '', undefined, { numeric: true });
+  items.sort((x, y) => byText(x.l.locationId, y.l.locationId) || byText(x.b.boreholeId, y.b.boreholeId));
+
+  const m = modal([
+    el('h3', {}, 'Copy Borelog'),
+    items.length
+      ? el('div', { class: 'copy-list' }, items.map(({ b, l, layers }) =>
+          el('button', { class: 'copy-item', onclick: async () => {
+            m.close();
+            await confirmAndCopyBorelog(bore, b, l, layers);
+          }}, [
+            el('strong', {}, `${b.boreholeId || '(unnamed)'} · ${l.locationId}`),
+            el('span', {}, [
+              `${layers.length} layer${layers.length === 1 ? '' : 's'}`,
+              b.totalDepth != null ? `${b.totalDepth} m` : '',
+              b.drillDate || ''
+            ].filter(Boolean).join(' · '))
+          ])))
+      : el('p', {}, 'There are no borelogs at other locations in this project.'),
+    el('div', { class: 'modal-actions' }, [el('button', { class: 'btn', onclick: () => m.close() }, 'Cancel')])
+  ]);
+}
+
+async function confirmAndCopyBorelog(bore, src, srcLoc, layers) {
+  const targetId = getVal('bore-id').trim() || bore.boreholeId;
+  const label = `${src.boreholeId || '(unnamed)'} (${srcLoc.locationId})`;
+  const ok = await confirmDialog(
+    `Copy the bore details and ${layers.length} lithology layer${layers.length === 1 ? '' : 's'} from ${label} into ${targetId}? `
+    + 'Drill date, logger, total depth and notes are copied too, so check they are right for this bore. '
+    + 'PID, samples, well construction and photos are not copied.',
+    'Copy Borelog', 'Copy', 'Cancel');
+  if (!ok) return;
+  const fresh = await dbGet('soilBoreholes', bore.id);
+  if (!(await isBoreEmpty(fresh))) {
+    await alertDialog('This bore now has data, so nothing was copied.', 'Copy Borelog');
+    return;
+  }
+  const now = new Date().toISOString();
+  for (const k of BORE_COPY_FIELDS) if (src[k] !== undefined) fresh[k] = src[k];
+  fresh.boreholeId = targetId;
+  fresh.copiedFrom = { label, boreRecId: src.id, at: now };
+  fresh.updatedAt = now;
+  try {
+    // One transaction: the whole borelog is copied, or nothing is.
+    await new Promise((resolve, reject) => {
+      const t = _db.transaction(['soilBoreholes', 'soilLithologies'], 'readwrite');
+      t.oncomplete = resolve;
+      t.onerror = t.onabort = () => reject(t.error || new Error('Copy was aborted'));
+      t.objectStore('soilBoreholes').put(fresh);
+      for (const l of layers) {
+        const c = { ...l, boreholeId: bore.id, copiedFrom: { label, lithRecId: l.id, at: now }, createdAt: now };
+        delete c.id;
+        delete c.updatedAt;
+        t.objectStore('soilLithologies').add(c);
+      }
+    });
+  } catch (err) {
+    console.error(err);
+    await alertDialog('Nothing was copied: ' + (err?.message || err), 'Error');
+    return;
+  }
+  setDirty(false);
+  toast(`Copied from ${label}`);
+  screenSoilBorehole(bore.id);
+}
+
+async function createAndEditBorehole(locId) {
+  const loc = await dbGet('locations', locId);
+  const id = await nextBoreId(loc.projectId);
   const obj = {
     locationId: locId,
     boreholeId: id,
@@ -93,6 +216,8 @@ async function screenBoreholeOverview(boreId) {
 
   $app().appendChild(header({ title: 'Borehole Overview', breadcrumb: proj.projectName, subtitle: `${loc.locationId} · ${bore.boreholeId}` }));
   const content = el('div', { class: 'content' });
+
+  if (bore.copiedFrom) content.appendChild(copiedNote(bore.copiedFrom));
 
   // Scale selector
   const scaleSel = selectInput('scale-sel', ['1','2','5','10'], String(bore.scaleM || 1));
@@ -134,7 +259,7 @@ async function screenBoreholeOverview(boreId) {
   const rowsCount = Math.ceil(maxDepth / interval) + 2;  // +2 for visual padding below total depth
 
   // Determine if WC column should appear
-  const hasWellData = !!(wc && (wc.waterIntersectionDepth || wc.screenFrom != null || wc.screenTo != null || wc.sandFrom != null || wc.sandTo != null || wc.bentoniteFrom != null || wc.bentoniteTo != null || wc.groutFrom != null || wc.groutTo != null || wc.backfillFrom != null || wc.backfillTo != null));
+  const hasWellData = !!(wc && (wc.waterIntersectionDepth != null || wc.screenFrom != null || wc.screenTo != null || wc.sandFrom != null || wc.sandTo != null || wc.bentoniteFrom != null || wc.bentoniteTo != null || wc.groutFrom != null || wc.groutTo != null || wc.backfillFrom != null || wc.backfillTo != null));
 
   // Column assignments
   const COLS = { depth: 1, lith: 2, pid: 3, samp: 4, well: 5 };
@@ -376,6 +501,8 @@ async function screenLithology(lithId) {
     }}, 'Delete Lithology Layer')
   ]));
 
+  if (l.copiedFrom) content.appendChild(copiedNote(l.copiedFrom));
+
   const fromI = depthInputWithButtons('lith-from', l.depthFrom ?? 0);
   const toI = depthInputWithButtons('lith-to', l.depthTo ?? 0);
   content.appendChild(formRow('Depth from (m):', fromI));
@@ -507,7 +634,7 @@ async function screenSoilBoreSample(sampleId) {
   content.appendChild(formRow('Sample Type:', selectInput('s-type', SAMPLE_TYPES, s.sampleType || 'Normal')));
   content.appendChild(formRow('Sample Matrix:', selectInput('s-matrix', SAMPLE_MATRIX, s.sampleMatrix || 'Soil')));
   content.appendChild(formRow('Sample Method:', selectInput('s-method', SAMPLE_METHODS_SOIL, s.sampleMethod || '')));
-  content.appendChild(formRow('Sampler:', textInput('s-sampler', s.sampler || '')));
+  content.appendChild(await personRow('Sampler:', 's-sampler', s.sampler));
   content.appendChild(formRow('Sample Code:', textInput('s-code', s.sampleCode || '')));
 
   const containerBg = multiButtonGroup('s-containers', SAMPLE_CONTAINERS, s.containers || []);
@@ -639,7 +766,7 @@ async function screenSoilBoreFieldMeas(fmId) {
     f.depthTo = parseFloat(getVal('fm-to')) || 0;
     f.dateTime = dtI.value;
     f.measurementType = getVal('fm-type');
-    f.measurement = parseFloat(getVal('fm-val')) || null;
+    f.measurement = numVal('fm-val');
     f.units = getVal('fm-units');
     f.notes = getVal('fm-notes');
     await dbPut('soilBoreFieldMeas', f);
@@ -712,10 +839,10 @@ async function screenWellConstruction(boreId) {
   ]));
 
   content.appendChild(saveBar(async () => {
-    wc.waterIntersectionDepth = parseFloat(getVal('wc-wi')) || null;
+    wc.waterIntersectionDepth = numVal('wc-wi');
     for (const [, keyF, keyT] of intervals) {
-      wc[keyF] = parseFloat(getVal('wc-' + keyF)) || null;
-      wc[keyT] = parseFloat(getVal('wc-' + keyT)) || null;
+      wc[keyF] = numVal('wc-' + keyF);
+      wc[keyT] = numVal('wc-' + keyT);
     }
     wc.notes = getVal('wc-notes');
     wc.updatedAt = new Date().toISOString();

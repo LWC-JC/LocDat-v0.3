@@ -405,14 +405,9 @@ function buildDateTimeControl(id, value) {
   inp.removeEventListener && inp.removeEventListener('input', setDirty); // depthInput added it
 
   const adjust = (deltaH, deltaM) => {
-    const str = inp.value;
-    const m = str.match(/(\d{1,2}):(\d{2})/);
-    if (!m) { toast('Enter a date/time first, then adjust'); return; }
-    let h = parseInt(m[1]);
-    let min = parseInt(m[2]);
-    h   = ((h   + deltaH) % 24 + 24) % 24;
-    min = ((min + deltaM) % 60 + 60) % 60;
-    inp.value = str.replace(/(\d{1,2}):(\d{2})/, h.toString().padStart(2, '0') + ':' + min.toString().padStart(2, '0'));
+    const next = shiftDateTimeText(inp.value, deltaH * 60 + deltaM);
+    if (next == null) { toast('Enter a date/time first, then adjust'); return; }
+    inp.value = next;
     setDirty();
   };
 
@@ -428,19 +423,25 @@ function buildDateTimeControl(id, value) {
   container.input = inp;
   return container;
 }
-function depthInputWithButtons(id, value = '') {
+// Step a typed number without losing the precision entered (5.372 + 0.1 = 5.472).
+function stepValue(text, delta) {
+  if (String(text).trim() === '' && delta < 0) return '';   // blank stays blank, not 0
+  const v = parseFloat(text) || 0;
+  const decimals = Math.max(1, (String(text).split('.')[1] || '').length);
+  return Math.max(0, v + delta).toFixed(decimals);
+}
+
+// Number input with step buttons. Metre fields get four (−1, −0.1, +0.1, +1);
+// pass { metres: false } for other units to get ±0.1 only.
+function depthInputWithButtons(id, value = '', opts = {}) {
   const inp = depthInput(id, value);
-  const upBtn = el('button', { class: 'btn btn-small', type: 'button', onclick: () => {
-    const v = parseFloat(inp.value) || 0;
-    inp.value = (v + 0.1).toFixed(1);
+  inp.step = 'any';
+  const steps = opts.metres === false ? [-0.1, 0.1] : [-1, -0.1, 0.1, 1];
+  const btns = steps.map(d => el('button', { class: 'btn btn-small', type: 'button', onclick: () => {
+    inp.value = stepValue(inp.value, d);
     setDirty();
-  }}, '▲');
-  const downBtn = el('button', { class: 'btn btn-small', type: 'button', onclick: () => {
-    const v = parseFloat(inp.value) || 0;
-    inp.value = Math.max(0, v - 0.1).toFixed(1);
-    setDirty();
-  }}, '▼');
-  const container = el('div', { class: 'depth-input-group' }, [inp, upBtn, downBtn]);
+  }}, (d < 0 ? '−' : '+') + (Math.abs(d) === 1 ? '1.0' : '0.1')));
+  const container = el('div', { class: 'depth-input-group' }, [inp, el('div', { class: 'step-btns' }, btns)]);
   // Expose the input element as a property so callers can access .value
   container.input = inp;
   // Also expose .value getter/setter for backward compatibility
@@ -449,6 +450,25 @@ function depthInputWithButtons(id, value = '') {
     set: (v) => { inp.value = v; }
   });
   return container;
+}
+
+// Person field with a button for each set of initials saved in Configure. A tap replaces the text.
+async function personRow(label, id, value) {
+  const people = (await getSettings()).personnel || [];
+  const inp = textInput(id, value || '');
+  if (people.length === 0) return formRow(label, inp);
+  const btns = people.map(p => el('button', { class: 'btn btn-small person-btn', type: 'button', onclick: () => {
+    inp.value = p;
+    setDirty();
+    mark();
+  }}, p));
+  const mark = () => btns.forEach((b, i) => b.classList.toggle('active', people[i] === inp.value.trim()));
+  inp.addEventListener('input', mark);
+  mark();
+  return el('div', { class: 'form-field' }, [
+    el('label', {}, label),
+    el('div', { class: 'person-group' }, [inp, el('div', { class: 'person-btns' }, btns)])
+  ]);
 }
 
 function textArea(id, value = '') {
@@ -528,6 +548,12 @@ function getButtonGroupVal(id) {
   return e && e.dataset ? (e.dataset.value || '') : '';
 }
 
+// Number from an input, or null if blank. Zero is a real reading (PID 0 ppm, grout from 0.0 m)
+// and must be kept, so never use `parseFloat(x) || null`.
+function numVal(id) {
+  const n = parseFloat(getVal(id));
+  return Number.isFinite(n) ? n : null;
+}
 function getVal(id) { const e = document.getElementById(id); return e ? e.value : ''; }
 
 // ===== Modals / dialogs =====
@@ -657,8 +683,7 @@ function photoPreviewUI(entityKey, projectId, filenameBase, extraLabel = 'Photo'
 }
 
 // ===== Helpers =====
-function todayStr() {
-  const d = new Date();
+function todayStr(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()}`;
 }
@@ -668,6 +693,58 @@ function nowStr() {
   let h = d.getHours(), ampm = h >= 12 ? 'PM' : 'AM';
   h = h % 12; if (h === 0) h = 12;
   return `${h}:${p(d.getMinutes())} ${ampm} ${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()}`;
+}
+
+// ----- Date/time text (v0.6) -----
+// Date/times are stored as text, normally "h:mm AM/PM dd/mm/yyyy". Sorting that text puts
+// 1:05 PM before 9:50 AM, so it has to be parsed before readings are ordered or compared.
+const TIME_RX = /(\d{1,2}):(\d{2})(\s*([AaPp])[Mm])?/;
+const DATE_RX = /(\d{1,2})\/(\d{1,2})\/(\d{4})/;
+
+function parseTimeText(str) {
+  const m = String(str || '').match(TIME_RX);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  // Before v0.6 the H+ button could write "13:05 PM". An hour above 12 is read as 24-hour time.
+  if (m[4] && h <= 12) h = (h % 12) + (m[4].toLowerCase() === 'p' ? 12 : 0);
+  return (h > 23 || min > 59) ? null : { h, min, has12h: !!m[4] };
+}
+
+function parseDateTimeText(str) {
+  const t = parseTimeText(str);
+  const m = String(str || '').match(DATE_RX);
+  if (!t || !m) return null;
+  const y = +m[3], mo = +m[2] - 1, d = +m[1];
+  const dt = new Date(y, mo, d, t.h, t.min);
+  return (dt.getMonth() === mo && dt.getDate() === d) ? dt : null;
+}
+
+// Move a date/time text by a number of minutes. AM/PM and the date roll over with the time.
+function shiftDateTimeText(str, minutes) {
+  const t = parseTimeText(str);
+  if (!t) return null;
+  const p = (n) => String(n).padStart(2, '0');
+  const full = parseDateTimeText(str);
+  const d = full || new Date(2000, 0, 1, t.h, t.min);
+  d.setMinutes(d.getMinutes() + minutes);
+  const time = t.has12h
+    ? `${d.getHours() % 12 || 12}:${p(d.getMinutes())} ${d.getHours() >= 12 ? 'PM' : 'AM'}`
+    : `${p(d.getHours())}:${p(d.getMinutes())}`;
+  let out = str.replace(TIME_RX, time);
+  if (full) out = out.replace(DATE_RX, `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`);
+  return out;
+}
+
+// Order records oldest to newest. A record whose date/time cannot be read is placed by the
+// time it was created.
+function recordTime(r) {
+  const d = parseDateTimeText(r.dateTime);
+  return d ? d.getTime() : (Date.parse(r.createdAt || '') || 0);
+}
+function sortByDateTime(records) {
+  return records.sort((a, b) => recordTime(a) - recordTime(b)
+    || (a.createdAt || '').localeCompare(b.createdAt || '') || (a.id || 0) - (b.id || 0));
 }
 
 // Auto-increment a prefix against existing values

@@ -1,5 +1,5 @@
 // ===== LocDat configuration (from Configuration.xlsx) =====
-const APP_VERSION = '0.5.6';
+const APP_VERSION = '0.6.0';
 const APP_STAGE = 'Beta';
 
 // ---------------------------------------------------------------------------
@@ -75,9 +75,22 @@ const MEASUREMENT_CONFIG = {
   units: ['', 'ppm', 'mg/kg']
 };
 
+const MAX_PERSONNEL = 10;   // initials buttons shown beside Logger, Sampler, Gauged By and Person
+
+// Water parameter stabilisation limits (v0.6): variance between the last two readings.
+// Limits are inclusive. pct = (latest - previous) / previous; abs = latest - previous.
+const WP_VARIANCE_LIMITS = {
+  pH:              { mode: 'abs', limit: 0.05, unit: '',    label: 'pH 0.05' },
+  ec:              { mode: 'pct', limit: 3,    unit: '%',   label: 'EC 3%' },
+  redox:           { mode: 'abs', limit: 10,   unit: ' mV', dp: 1, label: 'redox 10 mV' },
+  temperature:     { mode: 'abs', limit: 0.5,  unit: ' °C', label: 'temperature 0.5 °C' },
+  dissolvedOxygen: { mode: 'pct', limit: 10,   unit: '%',   label: 'DO 10%' }
+};
+
 // Default settings
 const DEFAULT_SETTINGS = {
   userName: '',
+  personnel: [],
   autoIds: {
     locationPrefix:       'Loc-',
     soilBorePrefix:       'SB',

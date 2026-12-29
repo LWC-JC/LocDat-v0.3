@@ -113,7 +113,7 @@ async function screenSoilSample(sampId) {
   content.appendChild(formRow('Sample Type:', selectInput('ss-type', SAMPLE_TYPES, s.sampleType || 'Normal')));
   content.appendChild(formRow('Sample Matrix:', selectInput('ss-matrix', SAMPLE_MATRIX, s.sampleMatrix || 'Soil')));
   content.appendChild(formRow('Sample Method:', selectInput('ss-method', SAMPLE_METHODS_SOIL, s.sampleMethod || '')));
-  content.appendChild(formRow('Sampler:', textInput('ss-sampler', s.sampler || '')));
+  content.appendChild(await personRow('Sampler:', 'ss-sampler', s.sampler));
   content.appendChild(formRow('Sample Code:', textInput('ss-code', s.sampleCode || '')));
 
   const containerBg = multiButtonGroup('ss-containers', SAMPLE_CONTAINERS, s.containers || []);
@@ -222,7 +222,7 @@ async function screenFieldMeas(fmId) {
   content.appendChild(saveBar(async () => {
     f.dateTime = dtI.value;
     f.measurementType = getVal('fml-type');
-    f.measurement = parseFloat(getVal('fml-val')) || null;
+    f.measurement = numVal('fml-val');
     f.units = getVal('fml-units');
     f.notes = getVal('fml-notes');
     await dbPut('fieldMeasurements', f);
@@ -453,8 +453,8 @@ async function exportXlsx(projectId, selLocs) {
   if (locRows.length > 1) sheets['Locations'] = locRows;
 
   // ----- Schemas for the rest -----
-  const boreRows = [['Location_Code', 'Borehole_ID', 'Drill_Date', 'Driller', 'Drilling_Method', 'Logger', 'Total_Depth_m', 'Notes']];
-  const lithRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Fill_Natural', 'Major_Constituent', 'Minor_Constituents', 'Grain_Size', 'Plasticity', 'Primary_Colour', 'Combination', 'Secondary_Colour', 'Colour_Shade', 'Moisture', 'Consistency_Cohesive', 'Consistency_Non_Cohesive', 'Grading', 'Particle_Shape', 'Inclusion_1', 'Inclusion_1_Amount', 'Inclusion_2', 'Inclusion_2_Amount', 'Inclusion_3', 'Inclusion_3_Amount', 'Notes', 'Odour', 'Staining']];
+  const boreRows = [['Location_Code', 'Borehole_ID', 'Drill_Date', 'Driller', 'Drilling_Method', 'Logger', 'Total_Depth_m', 'Notes', 'Copied_From']];
+  const lithRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Fill_Natural', 'Major_Constituent', 'Minor_Constituents', 'Grain_Size', 'Plasticity', 'Primary_Colour', 'Combination', 'Secondary_Colour', 'Colour_Shade', 'Moisture', 'Consistency_Cohesive', 'Consistency_Non_Cohesive', 'Grading', 'Particle_Shape', 'Inclusion_1', 'Inclusion_1_Amount', 'Inclusion_2', 'Inclusion_2_Amount', 'Inclusion_3', 'Inclusion_3_Amount', 'Notes', 'Odour', 'Staining', 'Copied_From']];
   const sampleRows = [['Sample_ID', 'COC_Batch_Name', 'Location_Code', 'Borehole_ID', 'Parent_Sample_ID', 'Sampled_Date_Time', 'Depth', 'Depth_Lower', 'Sample_Matrix', 'Sample_Type', 'Sample_Method', 'Sampler', 'Sample_Code', 'Containers', 'Notes']];
   const fmRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Date_Time', 'Measurement_Type', 'Measurement', 'Units', 'Notes']];
   const customRows = [['Location_Code', 'Attribute_Type', 'Value', 'Date_Time', 'Notes']];
@@ -492,11 +492,11 @@ async function exportXlsx(projectId, selLocs) {
     if (groups.includes('soilBorehole')) {
       const bores = await dbGetAllByIndex('soilBoreholes', 'locationId', locId);
       for (const b of bores) {
-        boreRows.push([loc.locationId, b.boreholeId, b.drillDate, b.driller, b.drillingMethod, b.logger, b.totalDepth, b.notes]);
+        boreRows.push([loc.locationId, b.boreholeId, b.drillDate, b.driller, b.drillingMethod, b.logger, b.totalDepth, b.notes, b.copiedFrom?.label || '']);
         const liths = await dbGetAllByIndex('soilLithologies', 'boreholeId', b.id);
         liths.sort((a, b) => (a.depthFrom || 0) - (b.depthFrom || 0));
         for (const l of liths) {
-          lithRows.push([loc.locationId, b.boreholeId, l.depthFrom, l.depthTo, l.fillNatural || '', l.majorConstituent, l.minorConstituents, l.grainSize, l.plasticity, l.primaryColour, l.combination, l.secondaryColour, l.colourShade, l.moisture, l.consistencyCohesive, l.consistencyNonCohesive, l.grading, l.particleShape, l.inclusion1, l.inclusion1Amount, l.inclusion2, l.inclusion2Amount, l.inclusion3, l.inclusion3Amount, l.notes, l.odour || '', l.staining || '']);
+          lithRows.push([loc.locationId, b.boreholeId, l.depthFrom, l.depthTo, l.fillNatural || '', l.majorConstituent, l.minorConstituents, l.grainSize, l.plasticity, l.primaryColour, l.combination, l.secondaryColour, l.colourShade, l.moisture, l.consistencyCohesive, l.consistencyNonCohesive, l.grading, l.particleShape, l.inclusion1, l.inclusion1Amount, l.inclusion2, l.inclusion2Amount, l.inclusion3, l.inclusion3Amount, l.notes, l.odour || '', l.staining || '', l.copiedFrom?.label || '']);
         }
         const samps = await dbGetAllByIndex('soilBoreSamples', 'boreholeId', b.id);
         for (const s of samps) sampleRows.push(sRow(s, loc, b.boreholeId, 'Soil', samps));
@@ -560,7 +560,7 @@ async function exportXlsx(projectId, selLocs) {
   for (const { locId } of selLocs) {
     const loc = await dbGet('locations', locId);
     const wps = await dbGetAllByIndex('waterParams', 'locationId', locId);
-    wps.sort((a, b) => (a.dateTime || '').localeCompare(b.dateTime || ''));
+    sortByDateTime(wps);
     for (const w of wps) {
       wpRows.push([
         loc.locationId, w.dateTime, w.volumeRemoved ?? '', w.waterDepth ?? '',
@@ -771,6 +771,19 @@ async function screenSettings() {
     el('div', { class: 'text-small' }, 'Pre-populates as "Sampler" on new samples.')
   ]));
 
+  const personnel = settings.personnel || [];
+  content.appendChild(el('div', { class: 'settings-section' }, [
+    el('h3', {}, 'Field Personnel'),
+    el('div', { class: 'personnel-grid' }, Array.from({ length: MAX_PERSONNEL }, (_, i) => {
+      const inp = textInput('set-p' + i, personnel[i] || '', { placeholder: String(i + 1) });
+      inp.maxLength = 6;
+      inp.setAttribute('autocapitalize', 'characters');
+      inp.setAttribute('aria-label', 'Initials ' + (i + 1));
+      return inp;
+    })),
+    el('div', { class: 'text-small' }, `Initials of up to ${MAX_PERSONNEL} people. They appear as buttons beside Logger, Sampler, Gauged By and Person.`)
+  ]));
+
   content.appendChild(el('div', { class: 'settings-section' }, [
     el('h3', {}, 'Auto Generating IDs'),
     formRow('Location ID prefix:', textInput('set-loc', a.locationPrefix || '')),
@@ -807,6 +820,8 @@ async function screenSettings() {
 
   content.appendChild(saveBar(async () => {
     settings.userName = getVal('set-username');
+    settings.personnel = [...new Set(
+      Array.from({ length: MAX_PERSONNEL }, (_, i) => getVal('set-p' + i).trim()).filter(Boolean))];
     settings.autoIds = {
       locationPrefix: getVal('set-loc'),
       soilBorePrefix: getVal('set-sb'),
@@ -922,7 +937,7 @@ function buildMatrixSampleScreen(config) {
     content.appendChild(formRow('Sample Type:', selectInput('m-type', SAMPLE_TYPES, s.sampleType || 'Normal')));
     content.appendChild(formRow('Sample Matrix:', selectInput('m-matrix', SAMPLE_MATRIX, s.sampleMatrix || config.defaultMatrix || 'Soil')));
     content.appendChild(formRow('Sample Method:', selectInput('m-method', config.methods, s.sampleMethod || '')));
-    content.appendChild(formRow('Sampler:', textInput('m-sampler', s.sampler || '')));
+    content.appendChild(await personRow('Sampler:', 'm-sampler', s.sampler));
     content.appendChild(formRow('Sample Code:', textInput('m-code', s.sampleCode || '')));
 
     const containerBg = multiButtonGroup('m-containers', SAMPLE_CONTAINERS, s.containers || []);
@@ -1083,7 +1098,7 @@ async function screenGwWellGauge(gaugeId) {
   ]));
   content.appendChild(formRow('Well Depth (m):', depthInputWithButtons('g-wd', g.wellDepth ?? '')));
   content.appendChild(formRow('Depth to Water (m):', depthInputWithButtons('g-dtw', g.depthToWater ?? '')));
-  content.appendChild(formRow('Gauged By:', textInput('g-by', g.gaugedBy || '')));
+  content.appendChild(await personRow('Gauged By:', 'g-by', g.gaugedBy));
   content.appendChild(el('div', { class: 'form-field vertical' }, [
     el('label', {}, 'Gauge Notes:'),
     textArea('g-notes', g.notes || '')
@@ -1093,8 +1108,8 @@ async function screenGwWellGauge(gaugeId) {
 
   content.appendChild(saveBar(async () => {
     g.dateTime = dtI.value;
-    g.wellDepth = parseFloat(getVal('g-wd')) || null;
-    g.depthToWater = parseFloat(getVal('g-dtw')) || null;
+    g.wellDepth = numVal('g-wd');
+    g.depthToWater = numVal('g-dtw');
     g.gaugedBy = getVal('g-by');
     g.notes = getVal('g-notes');
     await dbPut('gwWellGauges', g);

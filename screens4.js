@@ -604,7 +604,7 @@ async function screenWaterParams(locationId) {
 
   // Load readings sorted oldest → newest
   const all = await dbGetAllByIndex('waterParams', 'locationId', locationId);
-  all.sort((a, b) => (a.dateTime || '').localeCompare(b.dateTime || ''));
+  sortByDateTime(all);
 
   // Add New button
   content.appendChild(el('div', { style: 'text-align:right; margin-bottom:12px' }, [
@@ -661,8 +661,21 @@ async function screenWaterParams(locationId) {
       tbody.appendChild(tr);
     }
     tbl.appendChild(tbody);
+
+    // Variance between the last two readings of each parameter
+    const v = (key) => {
+      const r = waterVariance(all, key);
+      return el('td', { class: 'wp-var ' + (r ? (r.ok ? 'wp-var-ok' : 'wp-var-bad') : 'wp-var-na') }, r ? r.text : '—');
+    };
+    tbl.appendChild(el('tfoot', {}, [el('tr', {}, [
+      el('th', { colspan: '5' }, 'Variance (last two readings)'),
+      v('pH'), v('ec'), v('redox'), v('temperature'), v('dissolvedOxygen'),
+      el('td', { colspan: '5' }, '')
+    ])]));
     wrap.appendChild(tbl);
     content.appendChild(wrap);
+    content.appendChild(el('p', { class: 'text-small' },
+      'Limits: ' + Object.values(WP_VARIANCE_LIMITS).map(l => l.label).join(', ') + '. Green = within limit, red = outside. Only readings from the same day are compared.'));
   }
 
   // Collect Sample button
@@ -674,6 +687,31 @@ async function screenWaterParams(locationId) {
   ]));
 
   $app().appendChild(content);
+}
+
+// Variance between the last two readings that recorded this parameter. readings must be sorted
+// oldest to newest. Returns null (shown as a dash) if there are not two comparable readings:
+// only one value, the two were taken on different days, or DO is in ppm for one and % for the other.
+function waterVariance(readings, key) {
+  const rule = WP_VARIANCE_LIMITS[key];
+  const [prev, last] = readings.filter(r => r[key] != null).slice(-2);
+  if (!prev || !last) return null;
+  if (new Date(recordTime(prev)).toDateString() !== new Date(recordTime(last)).toDateString()) return null;
+  if (key === 'dissolvedOxygen' && (prev.doUnits || 'ppm') !== (last.doUnits || 'ppm')) return null;
+  const value = (r) => key === 'ec' && r.ecUnits === 'mS/cm' ? r.ec * 1000 : r[key];
+  const a = value(prev), b = value(last);
+  let diff = b - a;
+  if (rule.mode === 'pct') {
+    if (a === 0) { if (b !== 0) return null; }
+    else diff = diff / Math.abs(a) * 100;
+  }
+  const ok = Math.abs(diff) <= rule.limit + 1e-9;   // tolerance for floating point only
+  // Show enough decimals that a value just over the limit does not read as equal to it
+  let dp = rule.dp ?? 2;
+  while (!ok && dp < 6 && +Math.abs(diff).toFixed(dp) <= rule.limit) dp++;
+  const size = Math.abs(diff).toFixed(dp);
+  const sign = +size === 0 ? '' : (diff > 0 ? '+' : '−');
+  return { ok, diff, text: sign + size + rule.unit };
 }
 
 // ----- Screen: Water Parameter Edit -----
@@ -702,7 +740,7 @@ async function screenWaterParamEdit(wpId) {
   ]));
 
   // Volume removed
-  content.appendChild(formRow('Volume Removed (L):', depthInputWithButtons('wp-vol', wp.volumeRemoved ?? '')));
+  content.appendChild(formRow('Volume Removed (L):', depthInputWithButtons('wp-vol', wp.volumeRemoved ?? '', { metres: false })));
 
   // Water depth (m)
   content.appendChild(formRow('Water Depth (m):', depthInputWithButtons('wp-wd', wp.waterDepth ?? '')));
@@ -727,8 +765,17 @@ async function screenWaterParamEdit(wpId) {
     el('div', { class: 'field-group' }, [ecI, ecUnitsI])
   ]));
 
-  // Redox — allow negatives: no min, inputmode='text' so minus sign is accessible on Android
-  content.appendChild(formRow('Redox (mV):', el('input', { id: 'wp-redox', type: 'number', step: '1', value: wp.redox ?? '', oninput: () => setDirty() })));
+  // Redox — negatives allowed. Android number keypads may have no minus key, so ± flips the sign.
+  const redoxI = el('input', { id: 'wp-redox', type: 'number', step: 'any', value: wp.redox ?? '', oninput: () => setDirty() });
+  content.appendChild(el('div', { class: 'form-field' }, [
+    el('label', {}, 'Redox (mV):'),
+    el('div', { class: 'field-group' }, [redoxI, el('button', { class: 'btn btn-small sign-btn', type: 'button', title: 'Change sign', onclick: () => {
+      const v = parseFloat(redoxI.value);
+      if (!Number.isFinite(v)) { toast('Enter the number first, then tap ±'); return; }
+      redoxI.value = v === 0 ? '0' : String(-v);
+      setDirty();
+    }}, '±')])
+  ]));
 
   // Temperature
   content.appendChild(formRow('Temperature (°C):', el('input', { id: 'wp-temp', type: 'number', step: '0.1', inputmode: 'decimal', value: wp.temperature ?? '', oninput: () => setDirty() })));
@@ -773,16 +820,16 @@ async function screenWaterParamEdit(wpId) {
 
   content.appendChild(saveBar(async () => {
     wp.dateTime          = dtCtrl.value;
-    wp.volumeRemoved     = parseFloat(getVal('wp-vol'))      || null;
-    wp.waterDepth        = parseFloat(getVal('wp-wd'))       || null;
-    wp.waterDepthMBTOC   = parseFloat(getVal('wp-wdmbtoc'))  || null;
+    wp.volumeRemoved     = numVal('wp-vol');
+    wp.waterDepth        = numVal('wp-wd');
+    wp.waterDepthMBTOC   = numVal('wp-wdmbtoc');
     wp.abstractionMethod = abstrBg.dataset.value || '';
-    wp.pH                = parseFloat(getVal('wp-ph'))       || null;
-    wp.ec                = parseFloat(getVal('wp-ec'))       || null;
+    wp.pH                = numVal('wp-ph');
+    wp.ec                = numVal('wp-ec');
     wp.ecUnits           = getVal('wp-ec-units') || 'μS/cm';
-    wp.redox             = getVal('wp-redox') !== '' ? parseFloat(getVal('wp-redox')) : null;
-    wp.temperature       = parseFloat(getVal('wp-temp'))     || null;
-    wp.dissolvedOxygen   = parseFloat(getVal('wp-do'))       || null;
+    wp.redox             = numVal('wp-redox');
+    wp.temperature       = numVal('wp-temp');
+    wp.dissolvedOxygen   = numVal('wp-do');
     wp.doUnits           = getVal('wp-do-units') || 'ppm';
     wp.odour             = odourBg.dataset.value  || '';
     wp.sheen             = sheenBg.dataset.value  || 'No';
@@ -862,8 +909,7 @@ async function screenFieldNoteDay(dayId) {
   content.appendChild(formRow('Date:', dateI));
 
   // Person field
-  const personI = textInput('fnd-person', nd.person || '');
-  content.appendChild(formRow('Person:', personI));
+  content.appendChild(await personRow('Person:', 'fnd-person', nd.person));
 
   content.appendChild(saveBar(async () => {
     nd.date   = dateI.value;
