@@ -517,30 +517,42 @@ function buttonGroup(id, options, value = '') {
   return container;
 }
 
-// Multi-select button group — stores array of selected values
-// Pass value as array or comma-separated string
-function multiButtonGroup(id, options, value = []) {
-  const selected = new Set(Array.isArray(value) ? value : (value ? String(value).split(',').map(v => v.trim()).filter(Boolean) : []));
+// Container types with a quantity for each (v0.6.3). Tap a type to select it, then − / + to set how many.
+// .values is the list of types, stored as before; .quantities is { type: number }.
+function containerQtyGroup(id, value = [], qty = {}) {
+  const chosen = new Map((Array.isArray(value) ? value : []).map(c => [c, qty?.[c] || 1]));
   const container = el('div', { id, class: 'btn-group' });
-  const getValues = () => Array.from(selected);
-  // Expose values via property
-  Object.defineProperty(container, 'values', { get: getValues });
-  for (const o of options) {
-    const btn = el('button', { type: 'button', class: 'bg-btn' + (selected.has(o) ? ' selected' : ''), 'data-val': o }, o);
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      if (selected.has(o)) {
-        selected.delete(o);
-        btn.classList.remove('selected');
-      } else {
-        selected.add(o);
-        btn.classList.add('selected');
-      }
-      setDirty();
-    });
-    container.appendChild(btn);
+  Object.defineProperty(container, 'values', { get: () => [...chosen.keys()] });
+  Object.defineProperty(container, 'quantities', { get: () => Object.fromEntries(chosen) });
+  for (const o of new Set([...SAMPLE_CONTAINERS, ...chosen.keys()])) {
+    const n = el('span', { class: 'cq-n' });
+    const btn = el('button', { type: 'button', class: 'bg-btn', 'data-val': o, onclick: () => {
+      if (chosen.has(o)) chosen.delete(o); else chosen.set(o, 1);
+      changed();
+    } }, o);
+    const step = (d) => () => { chosen.set(o, Math.max(1, chosen.get(o) + d)); changed(); };
+    const item = el('div', { class: 'cq-item' }, [btn, el('div', { class: 'cq-step' }, [
+      el('button', { type: 'button', class: 'btn btn-small', 'aria-label': `One fewer ${o}`, onclick: step(-1) }, '−'),
+      n,
+      el('button', { type: 'button', class: 'btn btn-small', 'aria-label': `One more ${o}`, onclick: step(1) }, '+')
+    ])]);
+    const show = () => {
+      btn.classList.toggle('selected', chosen.has(o));
+      item.classList.toggle('on', chosen.has(o));
+      n.textContent = chosen.get(o) || '';
+    };
+    const changed = () => { show(); setDirty(); };
+    show();
+    container.appendChild(item);
   }
   return container;
+}
+// "2 x Jar, 1 x Bag". Records saved before v0.6.3 have no quantities and count as 1 of each.
+function containerText(containers, qty, sep = ', ') {
+  return (Array.isArray(containers) ? containers : []).map(c => `${qty?.[c] || 1} x ${c}`).join(sep);
+}
+function containerCount(containers, qty) {
+  return (Array.isArray(containers) ? containers : []).reduce((n, c) => n + (qty?.[c] || 1), 0);
 }
 
 function getButtonGroupVal(id) {
@@ -686,6 +698,12 @@ function photoPreviewUI(entityKey, projectId, filenameBase, extraLabel = 'Photo'
 function todayStr(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()}`;
+}
+// Today as yyyy-mm-dd in the device's own time zone. toISOString() gives the UTC date, which in
+// South Australia is yesterday until 9:30 AM (10:30 AM in daylight saving).
+function todayIso(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
 }
 function nowStr() {
   const d = new Date();

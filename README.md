@@ -63,6 +63,7 @@ LocDat asks the browser to protect its data from automatic clean-up. If that is 
 **Export Data** on the home screen produces:
 
 - A single **Excel workbook (.xlsx)** with one sheet per data category — Project, Locations, Soil Boreholes, Soil Lithology, Samples, Field Measurements, GW Well Gauges, GW Well Construction, Water Parameters, COC Batches, COC QC Samples, Daily Field Notes, Custom. Column headings are ESDAT-aligned where applicable.
+- **Field COC (.pdf)**: a printable sample list for one COC batch, exported from the COC Batch screen. See *Field COC* below.
 - **Field Borelogs (.pdf)**: a printable A4 summary of each selected soil bore. See *Field Borelog* below.
 - A single **photos zip (.zip)** containing every selected photo. Filenames embed the date/time and source (location, sample, borehole) for traceability.
 
@@ -130,7 +131,30 @@ Each A4 page shows project, location, bore and well details, then depth, litholo
 
 `borelog.js` builds the PDF. `jspdf.umd.min.js` is jsPDF 4.2.1 (MIT licence), unmodified and stored in the app folder. **Both must be uploaded with the other files.**
 
-## Known limitations (v0.6.2)
+## Field COC (v0.6.3)
+
+**COC Batch → Export Field COC (PDF)** makes an A4 chain of custody to print and send with the samples. It works offline, before or after the batch is marked as sent. Any edits on the batch screen are saved first.
+
+It lists every field and QC sample in the batch (ID, date, matrix, containers) with the project number, laboratory, dispatch date and contact details. It does not list the analysis; the Comments box reads "Analysis request to be emailed."
+
+- **COC completed by**, **Dispatch signature**, **Dispatch signed date** and the lab receipt boxes are blank for handwriting.
+- **Results to** lists the two results emails and the contact email.
+- Before the PDF is made, LocDat lists anything missing: batch details, sample dates, containers, repeated IDs, or an inter-lab duplicate in a Primary lab batch. You can go back or export anyway.
+- If any sample has no containers entered, the container total is left blank.
+- Batch notes are not printed.
+- **COC Version** is typed on the batch and starts at 1. Change it by hand if a revised form is issued.
+
+**Container quantities.** Tap a container type, then − / + to set how many. Samples saved before v0.6.3 have no quantities; the Field COC counts them as 1 of each type and says so.
+
+**QC matrix.** Rinses and trip blanks start as Water, trip spikes start blank. Change it on the QC sample.
+
+New Excel columns, all last on their sheets: `Container_Quantities` (*Samples*), `Sample_Matrix` and `Container_Quantities` (*COC QC Samples*), `COC_Version` (*COC Batches*). The existing `Containers` columns are unchanged.
+
+**Dates fixed.** Before v0.6.3, a COC batch or daily field note created before 9:30 AM (10:30 AM in daylight saving) was given the previous day's date. Check the dates on earlier ones.
+
+`coc.js` builds the PDF. **It must be uploaded with the other files.**
+
+## Known limitations (v0.6.3)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.

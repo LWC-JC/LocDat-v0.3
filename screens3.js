@@ -116,7 +116,7 @@ async function screenSoilSample(sampId) {
   content.appendChild(await personRow('Sampler:', 'ss-sampler', s.sampler));
   content.appendChild(formRow('Sample Code:', textInput('ss-code', s.sampleCode || '')));
 
-  const containerBg = multiButtonGroup('ss-containers', SAMPLE_CONTAINERS, s.containers || []);
+  const containerBg = containerQtyGroup('ss-containers', s.containers, s.containerQty);
   content.appendChild(el('div', { class: 'form-field vertical' }, [
     el('label', {}, 'Containers:'),
     containerBg
@@ -159,6 +159,7 @@ async function screenSoilSample(sampId) {
     s.sampler = getVal('ss-sampler');
     s.sampleCode = getVal('ss-code');
     s.containers = containerBg.values;
+    s.containerQty = containerBg.quantities;
     s.notes = getVal('ss-notes');
     const cocSel = document.getElementById('samp-coc');
     s.cocBatchId = cocSel && cocSel.value ? parseInt(cocSel.value) : null;
@@ -456,7 +457,7 @@ async function exportXlsx(projectId, selLocs) {
   // ----- Schemas for the rest -----
   const boreRows = [['Location_Code', 'Borehole_ID', 'Drill_Date', 'Driller', 'Drilling_Method', 'Logger', 'Total_Depth_m', 'Notes', 'Copied_From']];
   const lithRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Fill_Natural', 'Major_Constituent', 'Minor_Constituents', 'Grain_Size', 'Plasticity', 'Primary_Colour', 'Combination', 'Secondary_Colour', 'Colour_Shade', 'Moisture', 'Consistency_Cohesive', 'Consistency_Non_Cohesive', 'Grading', 'Particle_Shape', 'Inclusion_1', 'Inclusion_1_Amount', 'Inclusion_2', 'Inclusion_2_Amount', 'Inclusion_3', 'Inclusion_3_Amount', 'Notes', 'Odour', 'Staining', 'Copied_From']];
-  const sampleRows = [['Sample_ID', 'COC_Batch_Name', 'Location_Code', 'Borehole_ID', 'Parent_Sample_ID', 'Sampled_Date_Time', 'Depth', 'Depth_Lower', 'Sample_Matrix', 'Sample_Type', 'Sample_Method', 'Sampler', 'Sample_Code', 'Containers', 'Notes']];
+  const sampleRows = [['Sample_ID', 'COC_Batch_Name', 'Location_Code', 'Borehole_ID', 'Parent_Sample_ID', 'Sampled_Date_Time', 'Depth', 'Depth_Lower', 'Sample_Matrix', 'Sample_Type', 'Sample_Method', 'Sampler', 'Sample_Code', 'Containers', 'Notes', 'Container_Quantities']];
   const fmRows = [['Location_Code', 'Borehole_ID', 'Depth_From_m', 'Depth_To_m', 'Date_Time', 'Measurement_Type', 'Measurement', 'Units', 'Notes']];
   const customRows = [['Location_Code', 'Attribute_Type', 'Value', 'Date_Time', 'Notes']];
   const gaugeRows = [['Location_Code', 'Gauge_Date_Time', 'Well_Depth_m', 'Depth_To_Water_m', 'Standing_Water_Level_m', 'Notes']];
@@ -483,9 +484,11 @@ async function exportXlsx(projectId, selLocs) {
     return '';
   }
   function fmtContainers(c) { return Array.isArray(c) ? c.join('; ') : (c || ''); }
+  // Blank for records saved before quantities existed (v0.6.3): none was recorded.
+  function qtyText(r) { return r.containerQty ? containerText(r.containers, r.containerQty, '; ') : ''; }
   function sRow(s, loc, boreId, matrix, pool) {
     const batchName = s.cocBatchId ? (batchNameMap.get(s.cocBatchId) || '') : '';
-    return [s.sampleId, batchName, loc.locationId, boreId || '', parentFor(s, pool), s.dateTime, s.depthFrom, s.depthTo, s.sampleMatrix || matrix, s.sampleType, s.sampleMethod, s.sampler, s.sampleCode, fmtContainers(s.containers), s.notes];
+    return [s.sampleId, batchName, loc.locationId, boreId || '', parentFor(s, pool), s.dateTime, s.depthFrom, s.depthTo, s.sampleMatrix || matrix, s.sampleType, s.sampleMethod, s.sampler, s.sampleCode, fmtContainers(s.containers), s.notes, qtyText(s)];
   }
 
   for (const { locId, groups } of selLocs) {
@@ -579,19 +582,19 @@ async function exportXlsx(projectId, selLocs) {
   // COC Batches sheet (all batches for this project)
   const allBatches = await dbGetAllByIndex('cocBatches', 'projectId', projectId);
   if (allBatches.length > 0) {
-    const cocRows = [['Batch_Name', 'Dispatch_Date', 'Laboratory', 'Lab_Role', 'Contact_Name', 'Contact_Phone', 'Contact_Email', 'Results_Email_1', 'Results_Email_2', 'Sent', 'Notes']];
+    const cocRows = [['Batch_Name', 'Dispatch_Date', 'Laboratory', 'Lab_Role', 'Contact_Name', 'Contact_Phone', 'Contact_Email', 'Results_Email_1', 'Results_Email_2', 'Sent', 'Notes', 'COC_Version']];
     for (const b of allBatches) {
-      cocRows.push([b.batchName, b.dispatchDate, b.laboratory, b.labRole, b.dispatchContactName, b.dispatchContactPhone, b.dispatchContactEmail, b.resultsEmail1, b.resultsEmail2, b.sent ? 'Yes' : 'No', b.notes]);
+      cocRows.push([b.batchName, b.dispatchDate, b.laboratory, b.labRole, b.dispatchContactName, b.dispatchContactPhone, b.dispatchContactEmail, b.resultsEmail1, b.resultsEmail2, b.sent ? 'Yes' : 'No', b.notes, b.cocVersion ?? '1']);
     }
     sheets['COC Batches'] = cocRows;
   }
 
   // COC QC Samples sheet
-  const qcRows = [['Sample_ID', 'COC_Batch_Name', 'Sample_Type', 'Sample_Type_Label', 'Date_Time', 'Containers', 'Notes']];
+  const qcRows = [['Sample_ID', 'COC_Batch_Name', 'Sample_Type', 'Sample_Type_Label', 'Date_Time', 'Containers', 'Notes', 'Sample_Matrix', 'Container_Quantities']];
   for (const b of allBatches) {
     const qcSamps = await dbGetAllByIndex('cocQcSamples', 'cocBatchId', b.id);
     for (const q of qcSamps) {
-      qcRows.push([q.sampleId, b.batchName, q.sampleType, COC_QC_LABELS[q.sampleType] || q.sampleType, q.dateTime, fmtContainers(q.containers), q.notes]);
+      qcRows.push([q.sampleId, b.batchName, q.sampleType, COC_QC_LABELS[q.sampleType] || q.sampleType, q.dateTime, fmtContainers(q.containers), q.notes, q.sampleMatrix ?? '', qtyText(q)]);
     }
   }
   if (qcRows.length > 1) sheets['COC QC Samples'] = qcRows;
@@ -942,7 +945,7 @@ function buildMatrixSampleScreen(config) {
     content.appendChild(await personRow('Sampler:', 'm-sampler', s.sampler));
     content.appendChild(formRow('Sample Code:', textInput('m-code', s.sampleCode || '')));
 
-    const containerBg = multiButtonGroup('m-containers', SAMPLE_CONTAINERS, s.containers || []);
+    const containerBg = containerQtyGroup('m-containers', s.containers, s.containerQty);
     content.appendChild(el('div', { class: 'form-field vertical' }, [
       el('label', {}, 'Containers:'),
       containerBg
@@ -985,6 +988,7 @@ function buildMatrixSampleScreen(config) {
       s.sampler = getVal('m-sampler');
       s.sampleCode = getVal('m-code');
       s.containers = containerBg.values;
+      s.containerQty = containerBg.quantities;
       s.notes = getVal('m-notes');
       const cocSel = document.getElementById('samp-coc');
       s.cocBatchId = cocSel && cocSel.value ? parseInt(cocSel.value) : null;

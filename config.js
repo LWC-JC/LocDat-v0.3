@@ -1,5 +1,5 @@
 // ===== LocDat configuration (from Configuration.xlsx) =====
-const APP_VERSION = '0.6.2';
+const APP_VERSION = '0.6.3';
 const APP_STAGE = 'Beta';
 
 // ---------------------------------------------------------------------------

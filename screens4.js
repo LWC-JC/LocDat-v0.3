@@ -2,6 +2,10 @@
 
 // ----- COC Batch helpers -----
 
+// Matrix of a rinse, trip blank or trip spike. Where none has been chosen: Water, or blank for a
+// trip spike.
+function qcMatrix(q) { return q.sampleMatrix ?? (q.sampleType === 'TS' ? '' : 'Water'); }
+
 function makeCocBatchName(projNumber, dispatchDate, laboratory) {
   const lab = (laboratory || 'Lab').replace(/\s+/g, '_');
   return `${projNumber || 'PRJ'}_${dispatchDate || 'undated'}_${lab}`;
@@ -11,7 +15,7 @@ function makeCocBatchName(projNumber, dispatchDate, laboratory) {
 // - Normal / Field_D  → today's Primary batch (first one if multiple)
 // - Interlab_D        → today's Secondary batch, fallback to Primary
 async function getDefaultCocBatchId(projectId, sampleType) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const batches = await dbGetAllByIndex('cocBatches', 'projectId', projectId);
   const active  = batches.filter(b => !b.sent && b.dispatchDate === today);
 
@@ -27,6 +31,7 @@ async function getDefaultCocBatchId(projectId, sampleType) {
 // enriched with the location's display code.
 async function getAllSamplesForBatch(batchId) {
   const stores = ['soilBoreSamples', 'soilSamples', 'gwSamples', 'svSamples', 'otherSamples'];
+  const matrix = { gwSamples: 'Water', svSamples: 'Gas', otherSamples: 'Other' };   // used if none was saved, as in the export
   const results = [];
   const locCache = new Map();
 
@@ -50,7 +55,7 @@ async function getAllSamplesForBatch(batchId) {
         } else if (s.locationId) {
           locCode = await getLocCode(s.locationId);
         }
-        results.push({ ...s, _store: store, _locCode: locCode });
+        results.push({ ...s, _store: store, _locCode: locCode, _matrix: s.sampleMatrix || matrix[store] || 'Soil' });
       }
     }
   }
@@ -120,7 +125,7 @@ async function buildCocBatchField(projectId, currentBatchId, sampleType) {
 async function quickCreateCocBatch(projectId) {
   const settings = await getSettings();
   const proj     = await dbGet('projects', projectId);
-  const today    = new Date().toISOString().slice(0, 10);
+  const today    = todayIso();
   const d        = settings.cocDefaults || {};
 
   return new Promise(resolve => {
@@ -378,6 +383,9 @@ async function screenCocBatch(batchId) {
     el('label', {}, 'Lab Role:'), roleI
   ]));
 
+  const verI = textInput('coc-version', b.cocVersion ?? '1'); if (readOnly) verI.disabled = true;
+  content.appendChild(formRow('COC Version:', verI));
+
   // Contact info
   content.appendChild(el('div', { class: 'settings-section', style: 'margin-top:12px' }, [
     el('h3', {}, 'Dispatch Contact')
@@ -400,6 +408,15 @@ async function screenCocBatch(batchId) {
   content.appendChild(el('div', { class: 'form-field vertical' }, [
     el('label', {}, 'Notes:'),
     textArea('coc-notes', b.notes || '')
+  ]));
+
+  // Field COC. Edits are saved first so the printed form matches the batch.
+  content.appendChild(el('div', { style: 'text-align:center; padding:12px 0' }, [
+    el('button', { class: 'btn btn-primary', onclick: async () => {
+      if (!readOnly && state.dirty) { await saveCocBatch(b, proj); setDirty(false); }
+      await exportFieldCoc(batchId);
+    }}, 'Export Field COC (PDF)'),
+    el('div', { class: 'text-small', style: 'margin-top:6px' }, 'Printable sample list to go with the samples. Does not include the analysis.')
   ]));
 
   // Mark as Sent button
@@ -443,14 +460,12 @@ async function screenCocBatch(batchId) {
       el('span', {}, 'Containers')
     ]));
     for (const s of samplesInBatch) {
-      const containers = Array.isArray(s.containers) && s.containers.length > 0
-        ? s.containers.join(', ')
-        : '—';
+      const containers = containerText(s.containers, s.containerQty) || '—';
       sampList.appendChild(el('div', { class: 'coc-sample-row coc-sample-row--cols' }, [
         el('span', { class: 'coc-col-id' }, s.sampleId || '—'),
         el('span', { class: 'coc-col' }, s._locCode || '—'),
         el('span', { class: 'coc-col' }, s.dateTime || '—'),
-        el('span', { class: 'coc-col' }, s.sampleMatrix || '—'),
+        el('span', { class: 'coc-col' }, s._matrix),
         el('span', { class: 'coc-col coc-col--containers' }, containers)
       ]));
     }
@@ -494,6 +509,7 @@ async function screenCocBatch(batchId) {
     b.laboratory          = labI.value.trim();
     b.labRole             = roleI.value;
     b.batchName           = makeCocBatchName(proj.projectNumber, b.dispatchDate, b.laboratory);
+    b.cocVersion          = verI.value.trim();
     b.dispatchContactName  = getVal('coc-cname');
     b.dispatchContactPhone = getVal('coc-cphone');
     b.dispatchContactEmail = getVal('coc-cemail');
@@ -536,6 +552,8 @@ async function screenCocQcSample(qcId) {
 
   content.appendChild(formRow('Sample Type:', el('span', { style: 'padding:8px 4px; font-weight:600' }, COC_QC_LABELS[q.sampleType] + ' (' + q.sampleType + ')')));
 
+  content.appendChild(formRow('Sample Matrix:', selectInput('qc-matrix', ['', ...SAMPLE_MATRIX], qcMatrix(q))));
+
   const dtI = textInput('qc-dt', q.dateTime || '');
   content.appendChild(el('div', { class: 'form-field' }, [
     el('label', {}, 'Date / Time:'),
@@ -544,7 +562,7 @@ async function screenCocQcSample(qcId) {
     ])
   ]));
 
-  const containerBg = multiButtonGroup('qc-containers', SAMPLE_CONTAINERS, q.containers || []);
+  const containerBg = containerQtyGroup('qc-containers', q.containers, q.containerQty);
   content.appendChild(el('div', { class: 'form-field vertical' }, [
     el('label', {}, 'Containers:'),
     containerBg
@@ -559,6 +577,8 @@ async function screenCocQcSample(qcId) {
     q.sampleId  = idI.value.trim() || q.sampleId;
     q.dateTime  = dtI.value;
     q.containers = containerBg.values;
+    q.containerQty = containerBg.quantities;
+    q.sampleMatrix = getVal('qc-matrix');
     q.notes     = getVal('qc-notes');
     q.updatedAt = new Date().toISOString();
     await dbPut('cocQcSamples', q);
@@ -585,6 +605,7 @@ async function createAndEditCocQcSample(batchId, sampleType) {
     cocBatchId: batchId,
     sampleId,
     sampleType,
+    sampleMatrix: qcMatrix({ sampleType }),
     dateTime: nowStr(),
     containers: [],
     notes: '',
@@ -1027,7 +1048,7 @@ async function createFieldNoteEntry(dayId) {
 // Create a new day record and navigate to it
 async function createAndEditFieldNoteDay(projectId) {
   const settings = await getSettings();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const nd = {
     projectId,
     date: today,

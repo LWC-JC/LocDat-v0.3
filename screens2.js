@@ -657,7 +657,7 @@ async function screenSoilBoreSample(sampleId) {
   content.appendChild(await personRow('Sampler:', 's-sampler', s.sampler));
   content.appendChild(formRow('Sample Code:', textInput('s-code', s.sampleCode || '')));
 
-  const containerBg = multiButtonGroup('s-containers', SAMPLE_CONTAINERS, s.containers || []);
+  const containerBg = containerQtyGroup('s-containers', s.containers, s.containerQty);
   content.appendChild(el('div', { class: 'form-field vertical' }, [
     el('label', {}, 'Containers:'),
     containerBg
@@ -701,6 +701,7 @@ async function screenSoilBoreSample(sampleId) {
     s.sampler = getVal('s-sampler');
     s.sampleCode = getVal('s-code');
     s.containers = containerBg.values;
+    s.containerQty = containerBg.quantities;
     s.notes = getVal('s-notes');
     const cocSel = document.getElementById('samp-coc');
     s.cocBatchId = cocSel && cocSel.value ? parseInt(cocSel.value) : null;

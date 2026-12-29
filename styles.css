@@ -194,6 +194,11 @@ body { overscroll-behavior: none; }
 .bg-btn { background: #fff; color: #111; border: 1.5px solid #bbb; border-radius: 16px; padding: 6px 12px; font-size: 14px; font-weight: 500; cursor: pointer; line-height: 1.1; min-height: 32px; font-family: inherit; -webkit-tap-highlight-color: transparent; }
 .bg-btn:active { transform: translateY(1px); }
 .bg-btn.selected { background: #8BC34A; color: #fff; border-color: #558B2F; font-weight: 600; }
+.cq-item { display: inline-flex; align-items: center; gap: 4px; }
+.cq-step { display: none; align-items: center; gap: 4px; margin-right: 6px; }
+.cq-item.on .cq-step { display: inline-flex; }
+.cq-step .btn { min-width: 38px; min-height: 34px; padding: 4px 8px; }
+.cq-n { min-width: 22px; text-align: center; font-weight: 600; }
 .lith-bg-row { border-bottom: 1px solid #e0e0e0; padding: 10px 0 6px; }
 .lith-bg-row > label { font-weight: 500; color: #222; margin-bottom: 4px; }
 
