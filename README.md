@@ -62,9 +62,10 @@ LocDat asks the browser to protect its data from automatic clean-up. If that is 
 
 **Export Data** on the home screen produces:
 
-- A single **Excel workbook (.xlsx)** with one sheet per data category — Project, Locations, Soil Boreholes, Soil Lithology, Samples, Field Measurements, GW Well Gauges, GW Well Construction, Groundwater Purge Details, Water Parameters, COC Batches, COC QC Samples, Daily Field Notes, Custom. Column headings are ESDAT-aligned where applicable.
+- A single **Excel workbook (.xlsx)** with one sheet per data category — Project, Locations, Soil Boreholes, Soil Lithology, Samples, Field Measurements, GW Well Gauges, GW Well Construction, Groundwater Purge Details, Surface Water Conditions, Water Parameters, COC Batches, COC QC Samples, Daily Field Notes, Custom. Column headings are ESDAT-aligned where applicable.
 - **Field COC (.pdf)**: a printable sample list for one COC batch, exported from the COC Batch screen. See *Field COC* below.
 - **Field Borelogs (.pdf)**: a printable A4 summary of each selected soil bore. See *Field Borelog* below.
+- **Field Sampling Records (.pdf)**: a printable A4 record of each groundwater or surface water sampling event. See *Field Sampling Records* below.
 - A single **photos zip (.zip)** containing every selected photo. Filenames embed the date/time and source (location, sample, borehole) for traceability.
 
 **Export is not a backup** — it is a one-way extract and cannot be loaded back into the app. Use Backup / Restore for recovery.
@@ -191,7 +192,36 @@ Deleting a purge event also deletes its readings. A full backup goes to `Downloa
 
 `purge.js` holds this feature. **It must be uploaded with the other files.**
 
-## Known limitations (v0.6.4)
+## Field Sampling Records (v0.6.5)
+
+**Export Data → Export Field Sampling Records (PDF)**, then tick the records. One saves as a PDF; two or more save as a zip with one PDF per record. It works offline.
+
+- **Groundwater**: one record per purge event, with well information, weather, purging, water parameters and samples.
+- **Surface water**: one record per location per sampling day, with weather, water parameters and samples.
+
+Each record is one A4 page where it fits. The text is tightened slightly if needed; a longer record carries on to more pages at normal text size. Blank fields print as "Not recorded".
+
+**How samples are matched.** A water sample does not store which event it belongs to, so LocDat uses dates:
+
+1. The event on the same day.
+2. Otherwise a purge event up to 3 days before the sample.
+3. Otherwise the sample gets a record of its own: groundwater if the location has a purge event, well gauge or well construction, else surface water.
+
+Duplicates are listed under their primary sample. If groundwater and surface water were both recorded at one location on one day, the samples print on both records with a note to check them. Check sample dates: a wrong date can put a sample on the wrong record.
+
+- A sample depth of 0 to 0 is the default, so it prints as a dash.
+- Rinses and trip blanks added to a COC batch are not tied to a location and are not listed.
+- Depths come from the purge event, or from a same-day well gauge if the event has none.
+
+**Pump depth (m)** is next to Method on Groundwater Purging. It exports as `Pump_Depth_m`, the last column of *Groundwater Purge Details*.
+
+**Surface water weather and sampler** are entered at the top of *Surface water parameters*, once per location per day. The screen opens on today; change the date for an earlier day. They export on a new *Surface Water Conditions* sheet.
+
+**The database changes in this version.** After a device has opened v0.6.5 it cannot go back to v0.6.4, and v0.6.5 backups cannot be restored into v0.6.4. Take a Full Backup before updating.
+
+`records.js` holds this feature. **It must be uploaded with the other files.**
+
+## Known limitations (v0.6.5)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.

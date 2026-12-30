@@ -151,7 +151,7 @@ async function cascadeDeleteLocation(locId) {
   const bores = await dbGetAllByIndex('soilBoreholes', 'locationId', locId);
   for (const b of bores) await cascadeDeleteBorehole(b.id);
   for (const g of await dbGetAllByIndex('gwWellGauges', 'locationId', locId)) await deletePhotosFor(`gauge:${g.id}`);
-  for (const store of ['soilSamples', 'gwSamples', 'svSamples', 'otherSamples', 'gwWellGauges', 'fieldMeasurements', 'customRecords', 'waterParams', 'gwPurges']) {
+  for (const store of ['soilSamples', 'gwSamples', 'svSamples', 'otherSamples', 'gwWellGauges', 'fieldMeasurements', 'customRecords', 'waterParams', 'gwPurges', 'swConditions']) {
     const rows = await dbGetAllByIndex(store, 'locationId', locId);
     for (const r of rows) await dbDelete(store, r.id);
   }
@@ -374,7 +374,7 @@ async function screenLocations(projectId) {
 
   // Surface water parameters
   const wps = (await dbGetAllByIndex('waterParams', 'locationId', loc.id)).filter(w => !isGwReading(w));
-  if (wps.length > 0 || await hasAttrGroup(loc.id, 'waterParams')) {
+  if (wps.length > 0 || await hasAttrGroup(loc.id, 'waterParams') || (await swConditionsAt(loc.id)).length > 0) {
     const wpBlk = el('div', { class: 'attr-group' }, [
       el('div', { class: 'attr-group-header' }, [
         el('h3', {}, 'Surface water parameters'),

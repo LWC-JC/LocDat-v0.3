@@ -617,7 +617,7 @@ async function createAndEditCocQcSample(batchId, sampleType) {
 
 // ===== Screen: Surface Water Parameters List =====
 // Groundwater readings are listed on their purge event instead (purge.js).
-async function screenWaterParams(locationId) {
+async function screenWaterParams(locationId, day) {
   clearApp();
   const loc  = await dbGet('locations', locationId);
   const proj = await dbGet('projects', loc.projectId);
@@ -628,22 +628,32 @@ async function screenWaterParams(locationId) {
   const all = (await dbGetAllByIndex('waterParams', 'locationId', locationId)).filter(w => !isGwReading(w));
   sortByDateTime(all);
 
+  // Weather and sampler for one sampling day (records.js). Opens on today unless a day is given.
+  const panel = await swConditionsPanel(locationId, all, day || todayIso(), (d) => {
+    const top = state.screenStack[state.screenStack.length - 1];
+    if (top?.fn === screenWaterParams) top.args = [locationId, d];   // so Back returns to the same day
+    screenWaterParams(locationId, d);
+  });
+  const saveThen = panel.saveThen;
+  content.appendChild(panel.node);
+
   // Add New button
   content.appendChild(el('div', { style: 'text-align:right; margin-bottom:12px' }, [
-    el('button', { class: 'btn btn-primary', onclick: () => createAndEditWaterParam(locationId) }, '+ Add Reading')
+    el('button', { class: 'btn btn-primary', onclick: () => saveThen(() => createAndEditWaterParam(locationId)) }, '+ Add Reading')
   ]));
 
   if (all.length === 0) {
     content.appendChild(el('p', { class: 'hub-empty' }, 'No readings yet. Tap + Add Reading to start.'));
   } else {
-    content.appendChild(buildWaterTable(all, { onOpen: (id) => navigate(screenWaterParamEdit, id) }));
+    content.appendChild(buildWaterTable(all, { onOpen: (id) => saveThen(() => navigate(screenWaterParamEdit, id)) }));
     content.appendChild(waterLimitsNote());
-    content.appendChild(el('button', { class: 'btn btn-small', onclick: async () => {
-      if (await chooseReadingsToMove(all, WATER_GW, locationId)) screenWaterParams(locationId);
-    } }, 'Not surface water? Move readings…'));
+    content.appendChild(el('button', { class: 'btn btn-small', onclick: () => saveThen(async () => {
+      if (await chooseReadingsToMove(all, WATER_GW, locationId)) screenWaterParams(locationId, day);
+    }) }, 'Not surface water? Move readings…'));
   }
 
-  content.appendChild(collectSampleBlock(() => createAndEditGwSample(locationId)));
+  content.appendChild(collectSampleBlock(() => saveThen(() => createAndEditGwSample(locationId))));
+  content.appendChild(saveBar(panel.save));
   $app().appendChild(content);
 }
 

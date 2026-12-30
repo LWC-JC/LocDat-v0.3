@@ -223,7 +223,7 @@ function blankPurge(locationId) {
     casingDiameter: null, boreDiameter: null, stickUp: null, filterPackEntered: null,
     surfaceCover: '', surfaceCoverOther: '', wellCondition: '',
     rain: '', windSpeed: '', windDirection: '', airTemperature: null, weatherComment: '',
-    method: '', methodOther: '', tubingInWell: '', pumpCalibration: '', purgeComment: '',
+    method: '', methodOther: '', pumpDepth: null, tubingInWell: '', pumpCalibration: '', purgeComment: '',
     volumes: 1, depthSource: ''
   };
 }
@@ -348,7 +348,8 @@ async function screenGwPurge(purgeId) {
       wide('Conditions comment', 'gp-weather', p.weatherComment)
     ]),
     section('Groundwater purging', [
-      gpField('Method', el('div', { class: 'gp-inline' }, [methodBg, methodOther]), 'gp-wide'),
+      gpField('Method', el('div', { class: 'gp-inline' }, [methodBg, methodOther]), 'gp-two-thirds'),
+      gpField('Pump depth (m)', gpNum('gp-pump', p.pumpDepth)),
       gpField('Tubing in well', buttonGroup('gp-tubing', PURGE_YES_NO, p.tubingInWell)),
       gpField('Pump calibration record', buttonGroup('gp-cal', PURGE_YES_NO, p.pumpCalibration)),
       gpField('Target well volumes', volBg),
@@ -408,6 +409,7 @@ async function screenGwPurge(purgeId) {
       rain: getButtonGroupVal('gp-rain'), windSpeed: getButtonGroupVal('gp-wind'), windDirection: getButtonGroupVal('gp-winddir'),
       airTemperature: numVal('gp-air'), weatherComment: getVal('gp-weather'),
       method: methodBg.dataset.value, methodOther: methodBg.dataset.value === 'Other' ? methodOther.value.trim() : '',
+      pumpDepth: numVal('gp-pump'),
       tubingInWell: getButtonGroupVal('gp-tubing'), pumpCalibration: getButtonGroupVal('gp-cal'), purgeComment: getVal('gp-comment'),
       volumes: parseInt(volBg.dataset.value, 10) || 1
     };
@@ -483,7 +485,7 @@ async function screenGwPurge(purgeId) {
       ...[
         ['Bore', `Water ${d(f.depthToWater)} · base ${d(f.depthToBase)} mBTOC` + (f.depthToLnapl != null ? ` · LNAPL ${f.depthToLnapl}` : '') + ` · casing ${d(f.casingDiameter, ' m')} · bore ${d(f.boreDiameter, ' m')} · cover ${other(f.surfaceCover, f.surfaceCoverOther)}` + note(f.wellCondition)],
         ['Weather', `Rain ${d(f.rain)} · wind ${d(f.windSpeed)}` + (f.windDirection ? ` from ${f.windDirection}` : '') + ` · ${d(f.airTemperature, ' °C')}` + note(f.weatherComment)],
-        ['Purging', `${other(f.method, f.methodOther)} · tubing in well ${d(f.tubingInWell)} · pump calibration ${d(f.pumpCalibration)} · by ${d(f.person)}` + note(f.purgeComment)]
+        ['Purging', `${other(f.method, f.methodOther)} · pump depth ${d(f.pumpDepth, ' m')} · tubing in well ${d(f.tubingInWell)} · pump calibration ${d(f.pumpCalibration)} · by ${d(f.person)}` + note(f.purgeComment)]
       ].map(([k, v]) => el('div', {}, [el('strong', {}, k + ': '), v]))
     );
   }
@@ -552,7 +554,7 @@ const PURGE_EXPORT_HEADER = ['Location_Code', 'Purge_Event', 'Purge_Date_Time', 
   'Rain', 'Wind_Speed', 'Wind_Direction_From', 'Air_Temperature_C', 'Weather_Comment',
   'Purge_Method', 'Tubing_In_Well', 'Pump_Calibration_Record', 'Purge_Comment',
   'Water_Column_m', 'Saturated_Filter_Pack_m', 'Filter_Pack_Basis', 'One_Well_Volume_L', 'Target_Well_Volumes',
-  'Target_Purge_Volume_L', 'Target_Basis', 'Total_Purged_L', 'Target_Met', 'Readings', 'Readings_Without_Volume'];
+  'Target_Purge_Volume_L', 'Target_Basis', 'Total_Purged_L', 'Target_Met', 'Readings', 'Readings_Without_Volume', 'Pump_Depth_m'];
 
 const purgeEventId = (loc, p) => `${loc.locationId}-${purgeLabel(p)}`;
 const otherText = (v, o) => v === 'Other' && o ? `Other: ${o}` : (v || '');
@@ -575,7 +577,7 @@ async function purgeExportRows(loc) {
       c.H ?? '', c.h ?? '', c.basis, c.oneVol ?? '', c.target != null ? (p.volumes || 1) : '',
       c.target ?? '', c.target == null ? '' : (c.casingOnly ? 'Casing only' : 'Casing and filter pack'),
       readings.length ? totals.total : '', c.target == null || !readings.length ? '' : (targetMet(totals.total, c.target) ? 'Yes' : 'No'),
-      readings.length, totals.blank]);
+      readings.length, totals.blank, p.pumpDepth ?? '']);
   }
   return { rows, perReading };
 }

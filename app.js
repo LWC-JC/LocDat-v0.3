@@ -147,7 +147,7 @@ async function checkAuthStatus() {
 
 // ===== IndexedDB wrapper =====
 const DB_NAME = 'locdat';
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 let _db = null;
 
 function openDB() {
@@ -248,6 +248,11 @@ function openDB() {
       // v7 additions
       if (!db.objectStoreNames.contains('gwPurges')) {
         const s = db.createObjectStore('gwPurges', { keyPath: 'id', autoIncrement: true });
+        s.createIndex('locationId', 'locationId');
+      }
+      // v8 additions
+      if (!db.objectStoreNames.contains('swConditions')) {
+        const s = db.createObjectStore('swConditions', { keyPath: 'id', autoIncrement: true });
         s.createIndex('locationId', 'locationId');
       }
     };

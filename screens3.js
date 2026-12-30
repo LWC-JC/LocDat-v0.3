@@ -336,6 +336,7 @@ async function screenExport() {
   const btnRow = el('div', { style: 'display:flex; gap:10px; margin-top:16px; justify-content:space-between; flex-wrap:wrap' }, [
     el('button', { class: 'btn btn-primary', onclick: runExport }, 'Export to Excel (.xlsx)'),
     el('button', { class: 'btn', onclick: () => navigate(screenBorelogExport, parseInt(getVal('exp-proj'))) }, 'Export Field Borelogs (PDF)'),
+    el('button', { class: 'btn', onclick: () => navigate(screenFieldRecordExport, parseInt(getVal('exp-proj'))) }, 'Export Field Sampling Records (PDF)'),
     el('button', { class: 'btn', onclick: () => navigate(screenPhotoExport, parseInt(getVal('exp-proj'))) }, 'Export Photos as Zip')
   ]);
   content.appendChild(btnRow);
@@ -371,7 +372,8 @@ async function screenExport() {
       if ((await dbGetAllByIndex('fieldMeasurements', 'locationId', loc.id)).length) locGroups.add('fieldMeasurement');
       if ((await dbGetAllByIndex('customRecords', 'locationId', loc.id)).length) locGroups.add('custom1');
       if ((await dbGetAllByIndex('gwPurges', 'locationId', loc.id)).length) locGroups.add('gwPurge');
-      if ((await dbGetAllByIndex('waterParams', 'locationId', loc.id)).some(w => !isGwReading(w))) locGroups.add('waterParams');
+      if ((await dbGetAllByIndex('waterParams', 'locationId', loc.id)).some(w => !isGwReading(w))
+        || (await swConditionsAt(loc.id)).length) locGroups.add('waterParams');
 
       const locCb = el('input', { type: 'checkbox', class: 'export-checkbox' });
       const locSel = { cb: locCb, groups: new Map() };
@@ -427,6 +429,22 @@ async function screenExport() {
   rebuild();
 }
 
+// Primary sample of a duplicate. pool = samples of the same kind from the same bore/location.
+// Uses the link stored when the duplicate was created. Without a link (duplicates made before
+// v0.5.6, or typed in by hand) it matches on depth, then date/time, and only accepts a single
+// match: a wrong parent would give a wrong RPD.
+// Returns the record, null if s is not a duplicate, or undefined if the parent is unclear.
+function duplicateParent(s, pool) {
+  if (s.sampleType !== 'Field_D' && s.sampleType !== 'Interlab_D') return null;
+  const normals = pool.filter(x => x.sampleType === 'Normal');
+  const linked = s.parentRecId != null ? normals.find(x => x.id === s.parentRecId) : null;
+  if (linked) return linked;
+  const same = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) < 1e-6;
+  let m = normals.filter(x => same(x.depthFrom, s.depthFrom) && same(x.depthTo, s.depthTo));
+  if (m.length > 1) m = m.filter(x => x.dateTime && x.dateTime === s.dateTime);
+  return m.length === 1 ? m[0] : undefined;
+}
+
 // ===== Workbook export =====
 async function exportXlsx(projectId, selLocs) {
   if (typeof XLSX === 'undefined') {
@@ -468,22 +486,12 @@ async function exportXlsx(projectId, selLocs) {
   // Build batch name lookup for export
   const batchNameMap = await buildBatchNameMap(projectId);
 
-  // Parent sample ID for a duplicate. pool = samples of the same kind from the same bore/location.
-  // Uses the link stored when the duplicate was created. Without a link (duplicates made before
-  // v0.5.6, or typed in by hand) it matches on depth, then date/time, and only accepts a single
-  // match: a wrong parent would give a wrong RPD, so an unclear one is left blank and reported.
+  // Parent sample ID for a duplicate. An unclear one is left blank and reported.
   const noParent = [];
   function parentFor(s, pool) {
-    if (s.sampleType !== 'Field_D' && s.sampleType !== 'Interlab_D') return '';
-    const normals = pool.filter(x => x.sampleType === 'Normal');
-    const linked = s.parentRecId != null ? normals.find(x => x.id === s.parentRecId) : null;
-    if (linked) return linked.sampleId;
-    const same = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) < 1e-6;
-    let m = normals.filter(x => same(x.depthFrom, s.depthFrom) && same(x.depthTo, s.depthTo));
-    if (m.length > 1) m = m.filter(x => x.dateTime && x.dateTime === s.dateTime);
-    if (m.length === 1) return m[0].sampleId;
-    noParent.push(s.sampleId || '(no ID)');
-    return '';
+    const parent = duplicateParent(s, pool);
+    if (parent === undefined) noParent.push(s.sampleId || '(no ID)');
+    return parent ? parent.sampleId : '';
   }
   function fmtContainers(c) { return Array.isArray(c) ? c.join('; ') : (c || ''); }
   // Blank for records saved before quantities existed (v0.6.3): none was recorded.
@@ -565,11 +573,13 @@ async function exportXlsx(projectId, selLocs) {
   // Water Parameters sheet — groundwater and surface water readings together. Groundwater rows
   // follow the Groundwater Purging tick box, surface water rows follow Surface water parameters.
   const purgeRows = [PURGE_EXPORT_HEADER];
+  const swRows = [SW_CONDITIONS_HEADER];
   const wpRows = [['Location_Code', 'Date_Time', 'Volume_Removed_L', 'Water_Depth_m', 'Water_Depth_mBTOC', 'Abstraction_Method', 'pH', 'EC', 'EC_Units', 'Redox_mV', 'Temperature_C', 'Dissolved_Oxygen', 'DO_Units', 'Odour', 'Sheen', 'Colour', 'Turbidity', 'Notes', 'Water_Type', 'Purge_Event', 'Cumulative_Volume_L']];
   for (const { locId, groups } of selLocs) {
     const loc = await dbGet('locations', locId);
     const purge = await purgeExportRows(loc);
     if (groups.includes('gwPurge')) purgeRows.push(...purge.rows);
+    if (groups.includes('waterParams')) swRows.push(...await swConditionsExportRows(loc));
     const wps = (await dbGetAllByIndex('waterParams', 'locationId', locId))
       .filter(w => groups.includes(isGwReading(w) ? 'gwPurge' : 'waterParams'));
     sortByDateTime(wps);
@@ -586,6 +596,7 @@ async function exportXlsx(projectId, selLocs) {
     }
   }
   if (purgeRows.length > 1) sheets['Groundwater Purge Details'] = purgeRows;
+  if (swRows.length > 1) sheets['Surface Water Conditions'] = swRows;
   if (wpRows.length > 1) sheets['Water Parameters'] = wpRows;
 
   // COC Batches sheet (all batches for this project)
