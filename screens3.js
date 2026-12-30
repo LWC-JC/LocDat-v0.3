@@ -602,9 +602,9 @@ async function exportXlsx(projectId, selLocs) {
   // COC Batches sheet (all batches for this project)
   const allBatches = await dbGetAllByIndex('cocBatches', 'projectId', projectId);
   if (allBatches.length > 0) {
-    const cocRows = [['Batch_Name', 'Dispatch_Date', 'Laboratory', 'Lab_Role', 'Contact_Name', 'Contact_Phone', 'Contact_Email', 'Results_Email_1', 'Results_Email_2', 'Sent', 'Notes', 'COC_Version']];
+    const cocRows = [['Batch_Name', 'Dispatch_Date', 'Laboratory', 'Lab_Role', 'Contact_Name', 'Contact_Phone', 'Contact_Email', 'Results_Email_1', 'Results_Email_2', 'Sent', 'Notes', 'COC_Version', 'Dispatch_Company_Name', 'Dispatch_Company_Address']];
     for (const b of allBatches) {
-      cocRows.push([b.batchName, b.dispatchDate, b.laboratory, b.labRole, b.dispatchContactName, b.dispatchContactPhone, b.dispatchContactEmail, b.resultsEmail1, b.resultsEmail2, b.sent ? 'Yes' : 'No', b.notes, b.cocVersion ?? '1']);
+      cocRows.push([b.batchName, b.dispatchDate, b.laboratory, b.labRole, b.dispatchContactName, b.dispatchContactPhone, b.dispatchContactEmail, b.resultsEmail1, b.resultsEmail2, b.sent ? 'Yes' : 'No', b.notes, b.cocVersion ?? '1', b.dispatchCompanyName ?? '', b.dispatchCompanyAddress ?? '']);
     }
     sheets['COC Batches'] = cocRows;
   }
@@ -822,8 +822,10 @@ async function screenSettings() {
   ]));
 
   const cd = settings.cocDefaults || {};
+  const company = cocCompanyDefaults(settings);
   content.appendChild(el('div', { class: 'settings-section' }, [
     el('h3', {}, 'COC Dispatch Defaults'),
+    ...cocCompanyFields('set-cd', company.name, company.address).rows,
     formRow('Contact Name:',  textInput('set-cd-name',  cd.dispatchContactName  || '')),
     formRow('Contact Phone:', textInput('set-cd-phone', cd.dispatchContactPhone || '')),
     formRow('Contact Email:', textInput('set-cd-cemail', cd.dispatchContactEmail || '')),
@@ -863,6 +865,8 @@ async function screenSettings() {
       attr3Name: getVal('set-c3n'), attr3Units: getVal('set-c3u')
     };
     settings.cocDefaults = {
+      dispatchCompanyName:    getVal('set-cd-company').trim(),
+      dispatchCompanyAddress: getVal('set-cd-address').trim(),
       dispatchContactName:  getVal('set-cd-name'),
       dispatchContactPhone: getVal('set-cd-phone'),
       dispatchContactEmail: getVal('set-cd-cemail'),

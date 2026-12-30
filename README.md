@@ -136,7 +136,7 @@ Each A4 page shows project, location, bore and well details, then depth, litholo
 
 **COC Batch → Export Field COC (PDF)** makes an A4 chain of custody to print and send with the samples. It works offline, before or after the batch is marked as sent. Any edits on the batch screen are saved first.
 
-It lists every field and QC sample in the batch (ID, date, matrix, containers) with the project number, laboratory, dispatch date and contact details. It does not list the analysis; the Comments box reads "Analysis request to be emailed."
+It lists every field and QC sample in the batch (ID, date, matrix, containers) with the project number, laboratory, dispatch date, dispatch company and contact details. It does not list the analysis; the Comments box reads "Analysis request to be emailed."
 
 - **COC completed by**, **Dispatch signature**, **Dispatch signed date** and the lab receipt boxes are blank for handwriting.
 - **Results to** lists the two results emails and the contact email.
@@ -221,7 +221,20 @@ Duplicates are listed under their primary sample. If groundwater and surface wat
 
 `records.js` holds this feature. **It must be uploaded with the other files.**
 
-## Known limitations (v0.6.5)
+## COC dispatch company (v0.6.6)
+
+Each COC batch now has a **Dispatch Company Name** and **Dispatch Company Address**, under *Dispatch Contact*. Both print on the first page of the Field COC.
+
+- **Defaults** are in **Configure → COC Dispatch Defaults**. They start as Land & Water Consulting Pty Ltd, Suite 3, 4-8 Goodwood Road, WAYVILLE, SA, 5034, including on devices already set up. Changing them affects new batches only.
+- **Batches made before v0.6.6** have no company details. Open the batch and tap **Fill company details from defaults**; it fills blank fields only. A batch marked as sent must be unlocked first.
+- If either is blank, LocDat says so before the PDF is made.
+- The contact labels on the form no longer say "LWC".
+
+New Excel columns, last on *COC Batches*: `Dispatch_Company_Name` and `Dispatch_Company_Address`.
+
+The database version has not changed, and no files were added.
+
+## Known limitations (v0.6.6)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.

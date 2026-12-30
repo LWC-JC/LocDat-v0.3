@@ -1,5 +1,5 @@
 // ===== LocDat configuration (from Configuration.xlsx) =====
-const APP_VERSION = '0.6.5';
+const APP_VERSION = '0.6.6';
 const APP_STAGE = 'Beta';
 
 // ---------------------------------------------------------------------------
@@ -116,6 +116,8 @@ const DEFAULT_SETTINGS = {
     otherSamplePrefix:    'OS'
   },
   cocDefaults: {
+    dispatchCompanyName:    'Land & Water Consulting Pty Ltd',
+    dispatchCompanyAddress: 'Suite 3, 4-8 Goodwood Road, WAYVILLE, SA, 5034',
     dispatchContactName:  '',
     dispatchContactPhone: '',
     dispatchContactEmail: '',

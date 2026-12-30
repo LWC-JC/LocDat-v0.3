@@ -6,6 +6,26 @@
 // trip spike.
 function qcMatrix(q) { return q.sampleMatrix ?? (q.sampleType === 'TS' ? '' : 'Water'); }
 
+// Dispatch company defaults from Configure. A device set up before v0.6.6 has none saved, so it uses
+// the built-in ones. A default that was cleared in Configure is saved as '' and stays blank.
+function cocCompanyDefaults(settings) {
+  const saved = settings.cocDefaults || {}, builtIn = DEFAULT_SETTINGS.cocDefaults;
+  return {
+    name:    saved.dispatchCompanyName    ?? builtIn.dispatchCompanyName,
+    address: saved.dispatchCompanyAddress ?? builtIn.dispatchCompanyAddress
+  };
+}
+
+// Company name and address fields, full width so a long address can be read on a phone.
+// Used by Configure and the COC Batch screen. Input ids are `${prefix}-company` and `${prefix}-address`.
+function cocCompanyFields(prefix, name, address) {
+  const nameI = textInput(`${prefix}-company`, name || '');
+  const addressI = textArea(`${prefix}-address`, address || '');
+  addressI.rows = 2;
+  const row = (label, input) => el('div', { class: 'form-field vertical' }, [el('label', { for: input.id }, label), input]);
+  return { nameI, addressI, rows: [row('Dispatch Company Name:', nameI), row('Dispatch Company Address:', addressI)] };
+}
+
 function makeCocBatchName(projNumber, dispatchDate, laboratory) {
   const lab = (laboratory || 'Lab').replace(/\s+/g, '_');
   return `${projNumber || 'PRJ'}_${dispatchDate || 'undated'}_${lab}`;
@@ -127,6 +147,7 @@ async function quickCreateCocBatch(projectId) {
   const proj     = await dbGet('projects', projectId);
   const today    = todayIso();
   const d        = settings.cocDefaults || {};
+  const company  = cocCompanyDefaults(settings);
 
   return new Promise(resolve => {
     const dateI = el('input', { type: 'date', id: 'qcoc-date', value: today, oninput: () => {} });
@@ -156,6 +177,8 @@ async function quickCreateCocBatch(projectId) {
             dispatchDate,
             laboratory,
             labRole,
+            dispatchCompanyName:    company.name,
+            dispatchCompanyAddress: company.address,
             dispatchContactName:  d.dispatchContactName  || '',
             dispatchContactPhone: d.dispatchContactPhone || '',
             dispatchContactEmail: d.dispatchContactEmail || '',
@@ -390,6 +413,23 @@ async function screenCocBatch(batchId) {
   content.appendChild(el('div', { class: 'settings-section', style: 'margin-top:12px' }, [
     el('h3', {}, 'Dispatch Contact')
   ]));
+  const { nameI: compI, addressI: addrI, rows: companyRows } = cocCompanyFields('coc', b.dispatchCompanyName, b.dispatchCompanyAddress);
+  if (readOnly) { compI.disabled = true; addrI.disabled = true; }
+  companyRows.forEach(r => content.appendChild(r));
+  // Batches made before v0.6.6 have no company details. Filling them is the user's choice, and only
+  // blank fields are filled.
+  const company = cocCompanyDefaults(await getSettings());
+  if (!readOnly && ((!compI.value.trim() && company.name) || (!addrI.value.trim() && company.address))) {
+    const fillRow = el('div', { style: 'padding:8px 0' }, [
+      el('button', { class: 'btn btn-small', onclick: () => {
+        if (!compI.value.trim()) compI.value = company.name;
+        if (!addrI.value.trim()) addrI.value = company.address;
+        setDirty();
+        fillRow.remove();
+      }}, 'Fill company details from defaults')
+    ]);
+    content.appendChild(fillRow);
+  }
   const cnameI  = textInput('coc-cname',  b.dispatchContactName  || ''); if (readOnly) cnameI.disabled  = true;
   const cphoneI = textInput('coc-cphone', b.dispatchContactPhone || ''); if (readOnly) cphoneI.disabled = true;
   const cemailI = textInput('coc-cemail', b.dispatchContactEmail || ''); if (readOnly) cemailI.disabled = true;
@@ -510,6 +550,8 @@ async function screenCocBatch(batchId) {
     b.labRole             = roleI.value;
     b.batchName           = makeCocBatchName(proj.projectNumber, b.dispatchDate, b.laboratory);
     b.cocVersion          = verI.value.trim();
+    b.dispatchCompanyName    = compI.value.trim();
+    b.dispatchCompanyAddress = addrI.value.trim();
     b.dispatchContactName  = getVal('coc-cname');
     b.dispatchContactPhone = getVal('coc-cphone');
     b.dispatchContactEmail = getVal('coc-cemail');

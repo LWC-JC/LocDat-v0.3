@@ -1,4 +1,4 @@
-// ===== LocDat Field COC export (v0.6.3) =====
+// ===== LocDat Field COC export (v0.6.3, dispatch company added v0.6.6) =====
 // A printable A4 chain of custody listing every sample in one COC batch. It goes in the esky with
 // the samples. It does not list the laboratory analysis, which is requested separately by email.
 // Built on the device with jsPDF, so it works offline. Text and logo helpers are in borelog.js.
@@ -40,6 +40,7 @@ function cocChecks({ batch, proj, samples }) {
   const marks = (t) => (t.match(/\?/g) || []).length;
 
   const missing = [['project number', proj.projectNumber], ['dispatch date', batch.dispatchDate], ['laboratory', batch.laboratory],
+    ['dispatch company name', batch.dispatchCompanyName], ['dispatch company address', batch.dispatchCompanyAddress],
     ['contact name', batch.dispatchContactName], ['contact phone', batch.dispatchContactPhone], ['contact email', batch.dispatchContactEmail],
     ['results email', batch.resultsEmail1 || batch.resultsEmail2]].filter(([, v]) => !String(v || '').trim()).map(([k]) => k);
   if (missing.length) out.push(`Batch details not entered: ${missing.join(', ')}`);
@@ -113,9 +114,10 @@ function buildCocPdf({ batch, proj, samples }, logo, exportedAt) {
     let y = details(first ? [
       ['COC version', batch.cocVersion ?? '1', 'Project No.', proj.projectNumber, 6.6],
       ['Laboratory', batch.laboratory, 'Date samples sent', sent, 6.6],
-      ['LWC contact name', batch.dispatchContactName, 'COC completed by', '', 9],
-      ['LWC contact email', batch.dispatchContactEmail, 'Dispatch signature', '', 13],
-      ['LWC contact phone', batch.dispatchContactPhone, 'Dispatch signed date', '', 9]
+      ['Dispatch company', batch.dispatchCompanyName, 'Dispatch address', batch.dispatchCompanyAddress, 10],
+      ['Contact name', batch.dispatchContactName, 'COC completed by', '', 9],
+      ['Contact email', batch.dispatchContactEmail, 'Dispatch signature', '', 13],
+      ['Contact phone', batch.dispatchContactPhone, 'Dispatch signed date', '', 9]
     ] : [
       ['COC version', batch.cocVersion ?? '1', 'Project No.', proj.projectNumber, 6.6],
       ['Laboratory', batch.laboratory, 'Date samples sent', sent, 6.6]
