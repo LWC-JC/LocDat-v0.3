@@ -147,7 +147,7 @@ async function checkAuthStatus() {
 
 // ===== IndexedDB wrapper =====
 const DB_NAME = 'locdat';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 let _db = null;
 
 function openDB() {
@@ -245,7 +245,14 @@ function openDB() {
         const s = db.createObjectStore('fieldNoteEntries', { keyPath: 'id', autoIncrement: true });
         s.createIndex('fieldNoteDayId', 'fieldNoteDayId');
       }
+      // v7 additions
+      if (!db.objectStoreNames.contains('gwPurges')) {
+        const s = db.createObjectStore('gwPurges', { keyPath: 'id', autoIncrement: true });
+        s.createIndex('locationId', 'locationId');
+      }
     };
+    // An older LocDat still open in another tab holds the database and stops the update
+    req.onblocked = () => alertDialog('Close every other LocDat window or tab. LocDat will then finish updating.', 'Update waiting');
     req.onsuccess = () => { _db = req.result; resolve(req.result); };
     req.onerror = () => reject(req.error);
   });

@@ -615,16 +615,17 @@ async function createAndEditCocQcSample(batchId, sampleType) {
   navigate(screenCocQcSample, obj.id);
 }
 
-// ===== Screen: Water Parameters List =====
+// ===== Screen: Surface Water Parameters List =====
+// Groundwater readings are listed on their purge event instead (purge.js).
 async function screenWaterParams(locationId) {
   clearApp();
   const loc  = await dbGet('locations', locationId);
   const proj = await dbGet('projects', loc.projectId);
-  $app().appendChild(header({ title: 'Water Parameters', breadcrumb: loc.locationId || 'Location' }));
+  $app().appendChild(header({ title: 'Surface water parameters', breadcrumb: loc.locationId || 'Location' }));
   const content = el('div', { class: 'content' });
 
   // Load readings sorted oldest → newest
-  const all = await dbGetAllByIndex('waterParams', 'locationId', locationId);
+  const all = (await dbGetAllByIndex('waterParams', 'locationId', locationId)).filter(w => !isGwReading(w));
   sortByDateTime(all);
 
   // Add New button
@@ -635,79 +636,91 @@ async function screenWaterParams(locationId) {
   if (all.length === 0) {
     content.appendChild(el('p', { class: 'hub-empty' }, 'No readings yet. Tap + Add Reading to start.'));
   } else {
-    // Scrollable summary table
-    const wrap = el('div', { class: 'wp-table-wrap' });
-    const tbl  = el('table', { class: 'wp-table' });
-    const thead = el('thead', {}, [
-      el('tr', {}, [
-        el('th', {}, 'Date / Time'),
-        el('th', {}, 'Vol (L)'),
-        el('th', {}, 'Depth (m)'),
-        el('th', {}, 'mBTOC'),
-        el('th', {}, 'Abstraction'),
-        el('th', {}, 'pH'),
-        el('th', {}, 'EC'),
-        el('th', {}, 'Redox (mV)'),
-        el('th', {}, 'Temp (°C)'),
-        el('th', {}, 'DO'),
-        el('th', {}, 'Odour'),
-        el('th', {}, 'Sheen'),
-        el('th', {}, 'Colour'),
-        el('th', {}, 'Turbidity'),
-        el('th', {}, '')
-      ])
-    ]);
-    tbl.appendChild(thead);
-    const tbody = el('tbody', {});
-    for (const wp of all) {
-      const ecStr = wp.ec != null ? `${wp.ec} ${wp.ecUnits || 'μS/cm'}` : '—';
-      const doStr = wp.dissolvedOxygen != null ? `${wp.dissolvedOxygen} ${wp.doUnits || 'ppm'}` : '—';
-      const tr = el('tr', { class: 'wp-row', onclick: () => navigate(screenWaterParamEdit, wp.id) }, [
-        el('td', {}, wp.dateTime || '—'),
-        el('td', {}, wp.volumeRemoved ?? '—'),
-        el('td', {}, wp.waterDepth ?? '—'),
-        el('td', {}, wp.waterDepthMBTOC ?? '—'),
-        el('td', {}, wp.abstractionMethod || '—'),
-        el('td', {}, wp.pH ?? '—'),
-        el('td', {}, ecStr),
-        el('td', {}, wp.redox ?? '—'),
-        el('td', {}, wp.temperature ?? '—'),
-        el('td', {}, doStr),
-        el('td', {}, wp.odour || '—'),
-        el('td', {}, wp.sheen || '—'),
-        el('td', {}, wp.colour || '—'),
-        el('td', {}, wp.turbidity || '—'),
-        el('td', {}, el('span', { class: 'hub-item-arrow' }, '›'))
-      ]);
-      tbody.appendChild(tr);
-    }
-    tbl.appendChild(tbody);
-
-    // Variance between the last two readings of each parameter
-    const v = (key) => {
-      const r = waterVariance(all, key);
-      return el('td', { class: 'wp-var ' + (r ? (r.ok ? 'wp-var-ok' : 'wp-var-bad') : 'wp-var-na') }, r ? r.text : '—');
-    };
-    tbl.appendChild(el('tfoot', {}, [el('tr', {}, [
-      el('th', { colspan: '5' }, 'Variance (last two readings)'),
-      v('pH'), v('ec'), v('redox'), v('temperature'), v('dissolvedOxygen'),
-      el('td', { colspan: '5' }, '')
-    ])]));
-    wrap.appendChild(tbl);
-    content.appendChild(wrap);
-    content.appendChild(el('p', { class: 'text-small' },
-      'Limits: ' + Object.values(WP_VARIANCE_LIMITS).map(l => l.label).join(', ') + '. Green = within limit, red = outside. Only readings from the same day are compared.'));
+    content.appendChild(buildWaterTable(all, { onOpen: (id) => navigate(screenWaterParamEdit, id) }));
+    content.appendChild(waterLimitsNote());
+    content.appendChild(el('button', { class: 'btn btn-small', onclick: async () => {
+      if (await chooseReadingsToMove(all, WATER_GW, locationId)) screenWaterParams(locationId);
+    } }, 'Not surface water? Move readings…'));
   }
 
-  // Collect Sample button
-  content.appendChild(el('div', { style: 'margin-top:24px; border-top:1px solid #ddd; padding-top:16px' }, [
-    el('p', { style: 'font-size:13px; color:#666; margin:0 0 10px' }, 'Ready to collect a water sample from this location?'),
-    el('button', { class: 'btn btn-primary', onclick: async () => {
-      await createAndEditGwSample(locationId);
-    }}, '💧 Collect Sample')
-  ]));
-
+  content.appendChild(collectSampleBlock(() => createAndEditGwSample(locationId)));
   $app().appendChild(content);
+}
+
+// Scrollable table of readings, sorted oldest to newest. totals (from purgeTotals) adds the
+// running total column used for groundwater.
+function buildWaterTable(all, { onOpen, totals = null }) {
+  const wrap = el('div', { class: 'wp-table-wrap' });
+  const tbl  = el('table', { class: 'wp-table' + (totals ? ' wp-table-gw' : '') });
+  const thead = el('thead', {}, [
+    el('tr', {}, [
+      el('th', {}, 'Date / Time'),
+      el('th', {}, 'Vol (L)'),
+      totals ? el('th', {}, 'Total (L)') : null,
+      el('th', {}, 'Depth (m)'),
+      el('th', {}, 'mBTOC'),
+      el('th', {}, 'Abstraction'),
+      el('th', {}, 'pH'),
+      el('th', {}, 'EC'),
+      el('th', {}, 'Redox (mV)'),
+      el('th', {}, 'Temp (°C)'),
+      el('th', {}, 'DO'),
+      el('th', {}, 'Odour'),
+      el('th', {}, 'Sheen'),
+      el('th', {}, 'Colour'),
+      el('th', {}, 'Turbidity'),
+      el('th', {}, '')
+    ])
+  ]);
+  tbl.appendChild(thead);
+  const tbody = el('tbody', {});
+  for (const wp of all) {
+    const ecStr = wp.ec != null ? `${wp.ec} ${wp.ecUnits || 'μS/cm'}` : '—';
+    const doStr = wp.dissolvedOxygen != null ? `${wp.dissolvedOxygen} ${wp.doUnits || 'ppm'}` : '—';
+    const tr = el('tr', { class: 'wp-row', onclick: () => onOpen(wp.id) }, [
+      el('td', {}, wp.dateTime || '—'),
+      el('td', {}, wp.volumeRemoved ?? '—'),
+      totals ? el('td', { class: 'wp-total', 'data-total': totals.byId.get(wp.id) }, String(totals.byId.get(wp.id))) : null,
+      el('td', {}, wp.waterDepth ?? '—'),
+      el('td', {}, wp.waterDepthMBTOC ?? '—'),
+      el('td', {}, wp.abstractionMethod || '—'),
+      el('td', {}, wp.pH ?? '—'),
+      el('td', {}, ecStr),
+      el('td', {}, wp.redox ?? '—'),
+      el('td', {}, wp.temperature ?? '—'),
+      el('td', {}, doStr),
+      el('td', {}, wp.odour || '—'),
+      el('td', {}, wp.sheen || '—'),
+      el('td', {}, wp.colour || '—'),
+      el('td', {}, wp.turbidity || '—'),
+      el('td', {}, el('span', { class: 'hub-item-arrow' }, '›'))
+    ]);
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+
+  // Variance between the last two readings of each parameter
+  const v = (key) => {
+    const r = waterVariance(all, key);
+    return el('td', { class: 'wp-var ' + (r ? (r.ok ? 'wp-var-ok' : 'wp-var-bad') : 'wp-var-na') }, r ? r.text : '—');
+  };
+  tbl.appendChild(el('tfoot', {}, [el('tr', {}, [
+    el('th', { colspan: totals ? '6' : '5' }, 'Variance (last two readings)'),
+    v('pH'), v('ec'), v('redox'), v('temperature'), v('dissolvedOxygen'),
+    el('td', { colspan: '5' }, '')
+  ])]));
+  wrap.appendChild(tbl);
+  return wrap;
+}
+function waterLimitsNote() {
+  return el('p', { class: 'text-small' },
+    'Limits: ' + Object.values(WP_VARIANCE_LIMITS).map(l => l.label).join(', ') + '. Green = within limit, red = outside. Only readings from the same day are compared.');
+}
+function collectSampleBlock(onCollect) {
+  return el('div', { style: 'margin-top:24px; border-top:1px solid #ddd; padding-top:16px' }, [
+    el('p', { style: 'font-size:13px; color:#666; margin:0 0 10px' }, 'Ready to collect a water sample from this location?'),
+    el('button', { class: 'btn btn-primary', onclick: onCollect }, '💧 Collect Sample')
+  ]);
 }
 
 // Variance between the last two readings that recorded this parameter. readings must be sorted
@@ -740,7 +753,10 @@ async function screenWaterParamEdit(wpId) {
   clearApp();
   const wp  = await dbGet('waterParams', wpId);
   const loc = await dbGet('locations', wp.locationId);
-  $app().appendChild(header({ title: 'Water Parameters', breadcrumb: loc.locationId || 'Location' }));
+  const isGw = isGwReading(wp);
+  const purge = isGw ? await dbGet('gwPurges', wp.purgeId) : null;
+  $app().appendChild(header({ title: isGw ? 'Groundwater Purging' : 'Surface water parameters', breadcrumb: loc.locationId || 'Location',
+    subtitle: purge ? `Purge event ${purgeLabel(purge)} · water parameters` : '' }));
   const content = el('div', { class: 'content' });
 
   // Delete button
@@ -761,7 +777,7 @@ async function screenWaterParamEdit(wpId) {
   ]));
 
   // Volume removed
-  content.appendChild(formRow('Volume Removed (L):', depthInputWithButtons('wp-vol', wp.volumeRemoved ?? '', { metres: false })));
+  content.appendChild(formRow(isGw ? 'Volume Since Last Reading (L):' : 'Volume Removed (L):', depthInputWithButtons('wp-vol', wp.volumeRemoved ?? '', { metres: false })));
 
   // Water depth (m)
   content.appendChild(formRow('Water Depth (m):', depthInputWithButtons('wp-wd', wp.waterDepth ?? '')));
@@ -769,8 +785,9 @@ async function screenWaterParamEdit(wpId) {
   // Water depth mBTOC
   content.appendChild(formRow('Water Depth (mBTOC):', depthInputWithButtons('wp-wdmbtoc', wp.waterDepthMBTOC ?? '')));
 
-  // Abstraction method
-  const abstrBg = buttonGroup('wp-abstraction', WP_ABSTRACTION, wp.abstractionMethod || '');
+  // Abstraction method. Groundwater offers the purge methods; a value saved before v0.6.4 stays listed.
+  const abstrOptions = isGw ? [...new Set(['', ...PURGE_METHODS, 'Surge block', wp.abstractionMethod || ''])] : WP_ABSTRACTION;
+  const abstrBg = buttonGroup('wp-abstraction', abstrOptions, wp.abstractionMethod || '');
   content.appendChild(el('div', { class: 'form-field vertical lith-bg-row' }, [
     el('label', {}, 'Abstraction Method:'), abstrBg
   ]));
@@ -880,9 +897,11 @@ function buildInlineSelect(id, options, value) {
 }
 
 // Create a new water parameter reading and open it
-async function createAndEditWaterParam(locationId) {
+// extra sets the water type and purge event for groundwater
+async function createAndEditWaterParam(locationId, extra = {}) {
   const wp = {
     locationId,
+    waterType: WATER_SW,
     dateTime: nowStr(),
     volumeRemoved: null,
     waterDepth: null,
@@ -898,7 +917,8 @@ async function createAndEditWaterParam(locationId) {
     colour: '',
     turbidity: '',
     notes: '',
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    ...extra
   };
   wp.id = await dbAdd('waterParams', wp);
   navigate(screenWaterParamEdit, wp.id);

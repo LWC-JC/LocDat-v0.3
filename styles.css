@@ -292,3 +292,34 @@ body { padding-top: var(--banner-h, 0px); box-sizing: border-box; }
 .wp-var-na { color: #999 !important; }
 /* Tighter columns so every variance result fits on a portrait tablet without scrolling */
 .wp-table thead th, .wp-table tbody td, .wp-table tfoot th, .wp-table tfoot td { padding-left: 5px; padding-right: 5px; }
+
+/* --- Groundwater Purging (v0.6.4) --- */
+.gp-section { margin-top: 14px; background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 10px 12px; }
+.gp-section h3 { margin: 0 0 8px; font-size: 15px; color: #33691E; }
+.gp-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 10px 16px; }
+.gp-grid > * { grid-column: 1 / -1; min-width: 0; }
+.gp-grid > .gp-field { grid-column: span 4; }
+.gp-grid > .gp-field.gp-wide { grid-column: 1 / -1; }
+.gp-field { display: flex; flex-direction: column; justify-content: flex-end; }
+.gp-field label { font-size: 13px; color: #444; margin-bottom: 2px; }
+.gp-field input, .gp-field select, .gp-field textarea { width: 100%; border: 1px solid #ccc; border-radius: 4px; padding: 8px; font-size: 16px; font-family: inherit; background: #fff; color: #111; min-height: 40px; }
+.gp-field input::placeholder { color: #767676; font-size: 14px; }
+.gp-field textarea { resize: vertical; }
+.gp-field input:focus, .gp-field select:focus, .gp-field textarea:focus { outline: 2px solid #8BC34A; outline-offset: -1px; }
+.gp-field .btn-group { padding: 0; }
+.gp-field .bg-btn { min-height: 40px; min-width: 44px; }
+.gp-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gp-inline > input { flex: 1 1 160px; width: auto; }
+.gp-info { background: #F1F8E9; border-radius: 4px; padding: 8px 10px; font-size: 14px; line-height: 1.4; color: #222; }
+.gp-hint { font-size: 13px; color: #555; line-height: 1.4; }
+.gp-warn { font-size: 13px; color: #A33A00; font-weight: 600; line-height: 1.4; }
+.gp-hint[hidden], .gp-hint:empty, .gp-warn:empty, .gp-form[hidden], .gp-summary[hidden], .gp-hint [hidden] { display: none; }
+.gp-summary { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 10px 12px; font-size: 14px; line-height: 1.55; color: #222; }
+.gp-target { margin: 14px 0; padding: 10px 12px; border: 1px solid #C5E1A5; background: #F9FBF6; border-radius: 6px; }
+.gp-target-main { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-size: 17px; }
+.gp-met, .wp-table td.gp-met { color: #2E7D32; font-weight: 700; }
+.gp-notmet, .wp-table td.gp-notmet { color: #C62828; font-weight: 700; }
+/* Date and method wrap so pH to DO fit on a portrait tablet without scrolling */
+.wp-table-gw tbody td:first-child, .wp-table-gw tbody td:nth-child(6) { white-space: normal; min-width: 72px; }
+.gp-move { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 14px; border-bottom: 1px solid #eee; }
+@media (max-width: 599px) { .gp-grid > .gp-field { grid-column: span 6; } }

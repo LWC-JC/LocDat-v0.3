@@ -104,6 +104,8 @@ Attribute Groups,Group Type,Soil Sample
 Attribute Groups,Group Type,Groundwater Sample
 Attribute Groups,Group Type,Soil Vapour Sample
 Attribute Groups,Group Type,Groundwater Well Gauge
+Attribute Groups,Group Type,Groundwater Purging
+Attribute Groups,Group Type,Surface water parameters
 Attribute Groups,Group Type,Field Measurement
 Attribute Groups,Group Type,Custom 1
 GW Well Construction,Interval,Screen
@@ -116,3 +118,28 @@ GW Well Construction,Surface Completion,Standpipe
 GW Well Construction,Casing Material,PVC
 GW Well Construction,Casing Material,Steel
 GW Well Construction,Casing Material,Other
+Groundwater Purging,Surface Cover,Standpipe
+Groundwater Purging,Surface Cover,Gatic
+Groundwater Purging,Surface Cover,Other
+Groundwater Purging,Rain,Yes
+Groundwater Purging,Rain,No
+Groundwater Purging,Wind Speed,Low
+Groundwater Purging,Wind Speed,Moderate
+Groundwater Purging,Wind Speed,High
+Groundwater Purging,Wind Direction,N
+Groundwater Purging,Wind Direction,NE
+Groundwater Purging,Wind Direction,E
+Groundwater Purging,Wind Direction,SE
+Groundwater Purging,Wind Direction,S
+Groundwater Purging,Wind Direction,SW
+Groundwater Purging,Wind Direction,W
+Groundwater Purging,Wind Direction,NW
+Groundwater Purging,Purge Method,Micro-purge pump
+Groundwater Purging,Purge Method,Peristaltic pump
+Groundwater Purging,Purge Method,Other pump
+Groundwater Purging,Purge Method,Bailer
+Groundwater Purging,Purge Method,Other
+Groundwater Purging,Tubing In Well,Yes
+Groundwater Purging,Tubing In Well,No
+Groundwater Purging,Pump Calibration Record,Yes
+Groundwater Purging,Pump Calibration Record,No

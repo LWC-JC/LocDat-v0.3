@@ -370,7 +370,8 @@ async function screenExport() {
       if ((await dbGetAllByIndex('gwWellGauges', 'locationId', loc.id)).length) locGroups.add('gwWellGauge');
       if ((await dbGetAllByIndex('fieldMeasurements', 'locationId', loc.id)).length) locGroups.add('fieldMeasurement');
       if ((await dbGetAllByIndex('customRecords', 'locationId', loc.id)).length) locGroups.add('custom1');
-      if ((await dbGetAllByIndex('waterParams', 'locationId', loc.id)).length) locGroups.add('waterParams');
+      if ((await dbGetAllByIndex('gwPurges', 'locationId', loc.id)).length) locGroups.add('gwPurge');
+      if ((await dbGetAllByIndex('waterParams', 'locationId', loc.id)).some(w => !isGwReading(w))) locGroups.add('waterParams');
 
       const locCb = el('input', { type: 'checkbox', class: 'export-checkbox' });
       const locSel = { cb: locCb, groups: new Map() };
@@ -394,7 +395,8 @@ async function screenExport() {
         otherSample: 'Other Samples',
         gwWellGauge: 'Groundwater Well Gauges',
         fieldMeasurement: 'Field Measurements',
-        waterParams: 'Water Parameters',
+        gwPurge: 'Groundwater Purging',
+        waterParams: 'Surface water parameters',
         custom1: 'Custom 1'
       };
       for (const [key, name] of Object.entries(groupList)) {
@@ -560,11 +562,16 @@ async function exportXlsx(projectId, selLocs) {
   if (wellRows.length > 1) sheets['GW Well Construction'] = wellRows;
   if (customRows.length > 1) sheets['Custom'] = customRows;
 
-  // Water Parameters sheet — all readings for all selected locations
-  const wpRows = [['Location_Code', 'Date_Time', 'Volume_Removed_L', 'Water_Depth_m', 'Water_Depth_mBTOC', 'Abstraction_Method', 'pH', 'EC', 'EC_Units', 'Redox_mV', 'Temperature_C', 'Dissolved_Oxygen', 'DO_Units', 'Odour', 'Sheen', 'Colour', 'Turbidity', 'Notes']];
-  for (const { locId } of selLocs) {
+  // Water Parameters sheet — groundwater and surface water readings together. Groundwater rows
+  // follow the Groundwater Purging tick box, surface water rows follow Surface water parameters.
+  const purgeRows = [PURGE_EXPORT_HEADER];
+  const wpRows = [['Location_Code', 'Date_Time', 'Volume_Removed_L', 'Water_Depth_m', 'Water_Depth_mBTOC', 'Abstraction_Method', 'pH', 'EC', 'EC_Units', 'Redox_mV', 'Temperature_C', 'Dissolved_Oxygen', 'DO_Units', 'Odour', 'Sheen', 'Colour', 'Turbidity', 'Notes', 'Water_Type', 'Purge_Event', 'Cumulative_Volume_L']];
+  for (const { locId, groups } of selLocs) {
     const loc = await dbGet('locations', locId);
-    const wps = await dbGetAllByIndex('waterParams', 'locationId', locId);
+    const purge = await purgeExportRows(loc);
+    if (groups.includes('gwPurge')) purgeRows.push(...purge.rows);
+    const wps = (await dbGetAllByIndex('waterParams', 'locationId', locId))
+      .filter(w => groups.includes(isGwReading(w) ? 'gwPurge' : 'waterParams'));
     sortByDateTime(wps);
     for (const w of wps) {
       wpRows.push([
@@ -573,10 +580,12 @@ async function exportXlsx(projectId, selLocs) {
         w.pH ?? '', w.ec ?? '', w.ecUnits || 'μS/cm',
         w.redox ?? '', w.temperature ?? '',
         w.dissolvedOxygen ?? '', w.doUnits || 'ppm',
-        w.odour || '', w.sheen || '', w.colour || '', w.turbidity || '', w.notes || ''
+        w.odour || '', w.sheen || '', w.colour || '', w.turbidity || '', w.notes || '',
+        w.waterType || '', purge.perReading.get(w.id)?.event || '', purge.perReading.get(w.id)?.total ?? ''
       ]);
     }
   }
+  if (purgeRows.length > 1) sheets['Groundwater Purge Details'] = purgeRows;
   if (wpRows.length > 1) sheets['Water Parameters'] = wpRows;
 
   // COC Batches sheet (all batches for this project)
@@ -1183,6 +1192,8 @@ async function initApp() {
   try {
     await openDB();
     await getSettings(); // initialize defaults
+    // A failure here must not stop the app: unsorted readings still show under surface water
+    await sortUntypedReadings().catch(err => console.error('Water readings not sorted', err));
     initStoragePersistence(); // not awaited: must never delay startup
     
     // Check authentication status

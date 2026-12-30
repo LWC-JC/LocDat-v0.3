@@ -62,7 +62,7 @@ LocDat asks the browser to protect its data from automatic clean-up. If that is 
 
 **Export Data** on the home screen produces:
 
-- A single **Excel workbook (.xlsx)** with one sheet per data category — Project, Locations, Soil Boreholes, Soil Lithology, Samples, Field Measurements, GW Well Gauges, GW Well Construction, Water Parameters, COC Batches, COC QC Samples, Daily Field Notes, Custom. Column headings are ESDAT-aligned where applicable.
+- A single **Excel workbook (.xlsx)** with one sheet per data category — Project, Locations, Soil Boreholes, Soil Lithology, Samples, Field Measurements, GW Well Gauges, GW Well Construction, Groundwater Purge Details, Water Parameters, COC Batches, COC QC Samples, Daily Field Notes, Custom. Column headings are ESDAT-aligned where applicable.
 - **Field COC (.pdf)**: a printable sample list for one COC batch, exported from the COC Batch screen. See *Field COC* below.
 - **Field Borelogs (.pdf)**: a printable A4 summary of each selected soil bore. See *Field Borelog* below.
 - A single **photos zip (.zip)** containing every selected photo. Filenames embed the date/time and source (location, sample, borehole) for traceability.
@@ -154,7 +154,44 @@ New Excel columns, all last on their sheets: `Container_Quantities` (*Samples*),
 
 `coc.js` builds the PDF. **It must be uploaded with the other files.**
 
-## Known limitations (v0.6.3)
+## Groundwater Purging (v0.6.4)
+
+*Water Parameters* is now two attribute groups:
+
+- **Groundwater Purging**: one dated purge event per visit, with bore, weather and purging details, its own readings and its own running total.
+- **Surface water parameters**: the previous Water Parameters screen, unchanged apart from the name.
+
+**Target purge volume (L)** = [(H × π × r²) + 0.2 (h × π × (R² − r²))] × 1000 × well volumes
+
+| Symbol | Meaning | Source |
+|---|---|---|
+| H | Water column (m) | Depth to base − depth to groundwater |
+| r, R | Casing and bore radius (m) | Half the diameters entered. Defaults 0.05 m and 0.15 m |
+| h | Saturated filter pack (m) | Sand interval in GW Well Construction below the water level, or typed in |
+| | Well volumes | 1, 2 or 3. Default 1 |
+
+- **Check the bore hole diameter.** It is always the 0.15 m default until changed; it is not in the construction record. Casing diameter comes from the construction record if there is one.
+- Construction depths are taken as metres below ground. **Casing stick-up** converts them to top of casing: positive above ground, negative below. Blank is taken as 0.
+- With no filter pack thickness the target is labelled casing only.
+- The target is rounded to 0.1 L. The running total is red below it and green once it is reached.
+- **Volume Since Last Reading** is the amount removed since the previous reading. LocDat adds these up.
+- If LNAPL is entered its thickness is shown. No density correction is made.
+- For a micro-purge pump, parameter stabilisation governs and the target is a guide.
+- Depths are filled from a well gauge taken the same day, read as mBTOC. The gauge record is not changed.
+- Tapping + Add Reading, a reading or Collect Sample saves the details first.
+- The target uses the current construction record. If that is edited later, the target changes on screen and in the export.
+
+**Readings from earlier versions** are sorted once, when v0.6.4 first opens or an older backup is restored. They become groundwater if the location has a well gauge or well construction record, otherwise surface water. Groundwater readings go into one purge event per day with its details blank. Use **Move readings…** under the table to correct any.
+
+**Export.** *Groundwater Purge Details* is a new sheet with one row per purge event. *Water Parameters* holds groundwater and surface water readings together, with three new last columns: `Water_Type`, `Purge_Event` and `Cumulative_Volume_L`. Readings now follow the export tick boxes; before v0.6.4 they were exported even if unticked.
+
+Deleting a purge event also deletes its readings. A full backup goes to `Downloads` first.
+
+**The database changes in this version.** After a device has opened v0.6.4 it cannot go back to v0.6.3, and v0.6.4 backups cannot be restored into v0.6.3. Take a Full Backup before updating.
+
+`purge.js` holds this feature. **It must be uploaded with the other files.**
+
+## Known limitations (v0.6.4)
 
 - The password is in a public gist and is checked on the device. **It is not security.** Use dummy data until LocDat is behind the LWC M365 login.
 - The operator name is one setting per device, so it is unreliable on shared devices.

@@ -1,5 +1,5 @@
 // ===== LocDat configuration (from Configuration.xlsx) =====
-const APP_VERSION = '0.6.3';
+const APP_VERSION = '0.6.4';
 const APP_STAGE = 'Beta';
 
 // ---------------------------------------------------------------------------
@@ -70,6 +70,16 @@ const WP_TURBIDITY     = ['Clear', 'Slight', 'Moderate', 'High'];
 const WP_COLOUR        = ['', 'Brown', 'Grey', 'Black', 'Other'];
 const WP_ABSTRACTION   = ['', 'Bailer', 'Pump', 'Surge block', 'Other'];
 
+// Groundwater purging (v0.6.4)
+const PURGE_METHODS    = ['Micro-purge pump', 'Peristaltic pump', 'Other pump', 'Bailer', 'Other'];
+const PURGE_COVER      = ['Standpipe', 'Gatic', 'Other'];
+const PURGE_YES_NO     = ['Yes', 'No'];
+const PURGE_WIND_SPEED = ['Low', 'Moderate', 'High'];
+const PURGE_WIND_DIR   = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const PURGE_DEFAULT_CASING_M = 0.05;
+const PURGE_DEFAULT_BORE_M   = 0.15;
+const PURGE_FILTER_POROSITY  = 0.2;   // drainable fraction of the filter pack in the target volume
+
 // Well construction (v0.6.1)
 const WC_SURFACE_COMPLETION = ['Gatic', 'Standpipe'];
 const WC_CASING_MATERIAL    = ['PVC', 'Steel', 'Other'];
@@ -129,8 +139,9 @@ const ATTR_GROUPS = [
   { key: 'gwSample',         name: 'Water Sample',             multi: true },
   { key: 'svSample',         name: 'Soil Vapour Sample',       multi: true },
   { key: 'otherSample',      name: 'Other Sample',             multi: true },
-  { key: 'waterParams',      name: 'Water Parameters',         multi: false },
   { key: 'gwWellGauge',      name: 'Groundwater Well Gauge',   multi: true },
+  { key: 'gwPurge',          name: 'Groundwater Purging',      multi: true },
+  { key: 'waterParams',      name: 'Surface water parameters', multi: false },
   { key: 'fieldMeasurement', name: 'Field Measurement',        multi: true },
   { key: 'custom1',          name: 'Custom 1',                 multi: true }
 ];

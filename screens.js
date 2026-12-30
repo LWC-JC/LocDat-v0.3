@@ -151,7 +151,7 @@ async function cascadeDeleteLocation(locId) {
   const bores = await dbGetAllByIndex('soilBoreholes', 'locationId', locId);
   for (const b of bores) await cascadeDeleteBorehole(b.id);
   for (const g of await dbGetAllByIndex('gwWellGauges', 'locationId', locId)) await deletePhotosFor(`gauge:${g.id}`);
-  for (const store of ['soilSamples', 'gwSamples', 'svSamples', 'otherSamples', 'gwWellGauges', 'fieldMeasurements', 'customRecords', 'waterParams']) {
+  for (const store of ['soilSamples', 'gwSamples', 'svSamples', 'otherSamples', 'gwWellGauges', 'fieldMeasurements', 'customRecords', 'waterParams', 'gwPurges']) {
     const rows = await dbGetAllByIndex(store, 'locationId', locId);
     for (const r of rows) await dbDelete(store, r.id);
   }
@@ -329,6 +329,31 @@ async function screenLocations(projectId) {
     content.appendChild(blk);
   }
 
+  // Groundwater Purging
+  const purges = await purgesAt(loc.id);
+  if (purges.length > 0 || await hasAttrGroup(loc.id, 'gwPurge')) {
+    const wells = await wellsAt(loc.id);
+    const blk = el('div', { class: 'attr-group' }, [
+      el('div', { class: 'attr-group-header' }, [
+        el('h3', {}, 'Groundwater Purging'),
+        el('button', { class: 'btn-icon', onclick: () => createAndEditPurge(loc.id) }, '+')
+      ])
+    ]);
+    for (const p of purges) {
+      const readings = await purgeReadings(p);
+      const { total } = purgeTotals(readings);
+      const { target } = purgeCalc(p, purgeWell(p, wells)?.wc);
+      blk.appendChild(el('div', { class: 'attr-item' }, [
+        el('span', { class: 'item-label' }, [
+          `${purgeLabel(p)} · ${p.dateTime || '—'} · ${readings.length} reading${readings.length === 1 ? '' : 's'} · `,
+          el('span', { class: target == null ? '' : (targetMet(total, target) ? 'gp-met' : 'gp-notmet') }, target == null ? `${total} L` : `${total} of ${target} L`)
+        ]),
+        el('button', { class: 'item-edit', onclick: () => navigate(screenGwPurge, p.id) }, 'Open')
+      ]));
+    }
+    content.appendChild(blk);
+  }
+
   // Field Measurements
   const fms = await dbGetAllByIndex('fieldMeasurements', 'locationId', loc.id);
   if (fms.length > 0 || await hasAttrGroup(loc.id, 'fieldMeasurement')) {
@@ -347,12 +372,12 @@ async function screenLocations(projectId) {
     content.appendChild(fmBlock);
   }
 
-  // Water Parameters
-  const wps = await dbGetAllByIndex('waterParams', 'locationId', loc.id);
+  // Surface water parameters
+  const wps = (await dbGetAllByIndex('waterParams', 'locationId', loc.id)).filter(w => !isGwReading(w));
   if (wps.length > 0 || await hasAttrGroup(loc.id, 'waterParams')) {
     const wpBlk = el('div', { class: 'attr-group' }, [
       el('div', { class: 'attr-group-header' }, [
-        el('h3', {}, 'Water Parameters'),
+        el('h3', {}, 'Surface water parameters'),
         el('button', { class: 'btn-icon', onclick: () => navigate(screenWaterParams, loc.id) }, '›')
       ])
     ]);
@@ -448,6 +473,8 @@ function addAttrGroupBtn(projectId, locId, content) {
           const samp = { locationId: locId, sampleId: '', depthFrom: 0, depthTo: 0, dateTime: '', sampleType: 'Normal', sampleMatrix: 'Other', sampleMethod: '', sampler: '', sampleCode: '', containers: [], notes: '', createdAt: new Date().toISOString() };
           samp.id = await dbAdd('otherSamples', samp);
           navigate(screenOtherSample, samp.id);
+        } else if (o.key === 'gwPurge') {
+          await createAndEditPurge(locId);
         } else if (o.key === 'waterParams') {
           // No initial record created — navigate to the WP list which has its own Add button
           navigate(screenWaterParams, locId);
